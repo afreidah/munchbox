@@ -102,13 +102,20 @@ locals {
 
   # --- Secrets one repository gets on top of its set, keyed by repository.
   #     vagabond's static-analysis workflow dispatches with the ci token,
-  #     which writes the default namespace only. ---
+  #     which writes the default namespace only, and verifies the API's
+  #     certificate against pki_vagabond's CA, which Vault serves to anyone. ---
   repository_secrets = {
     vagabond = {
       "vagabond-token" = {
         vault_path  = "vagabond/tokens"
         vault_field = "ci"
         secret_name = "VAGABOND_TOKEN"
+      }
+      "vagabond-ca" = {
+        vault_mount = "pki_vagabond"
+        vault_path  = "cert/ca"
+        vault_field = "certificate"
+        secret_name = "VAGABOND_CA_PEM"
       }
     }
   }

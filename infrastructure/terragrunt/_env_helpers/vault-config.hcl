@@ -208,7 +208,8 @@ inputs = {
       issued_by = ["nomad"]
     }
 
-    # --- vagabond-server: the agent listener's name only, server auth only ---
+    # --- vagabond-server: the server's name only, for its API and agent
+    #     listener, server auth only ---
     "vagabond-server" = {
       backend                     = "pki_vagabond"
       allowed_domains             = ["vagabond.service.consul"]

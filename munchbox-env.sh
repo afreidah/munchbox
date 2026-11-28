@@ -153,10 +153,12 @@ export TEMPORAL_NAMESPACE="default"
 # running cluster instance without a server config (flag -> env -> config).
 export S3O_ADMIN_ADDR=https://s3.munchbox.cc
 
-# Vagabond CLI: the API is plain HTTP on the LAN with no Traefik route, so no
-# VAGABOND_TLS_* is needed. Jobs live in the default namespace, the CLI's default.
-# VAGABOND_TOKEN is read from Vault below.
-export VAGABOND_ADDR="${VAGABOND_ADDR-http://vagabond.service.consul:4747}"
+# Vagabond CLI: the API is HTTPS on the LAN with no Traefik route, its cert from
+# pki_vagabond, whose CA is written to ~/.munchbox/vagabond/ca.crt below. Jobs
+# live in the default namespace, the CLI's default. VAGABOND_TOKEN is read from
+# Vault below.
+export VAGABOND_ADDR="${VAGABOND_ADDR-https://vagabond.service.consul:4747}"
+export VAGABOND_TLS_CA="${VAGABOND_TLS_CA-$HOME/.munchbox/vagabond/ca.crt}"
 
 # PostgreSQL: point psql at the Patroni primary via haproxy-postgres, with the
 # admin/superuser creds from Vault. Lets `psql` run with no flags. TLS is
@@ -267,6 +269,17 @@ _mb_secret S3O_SECRET_ACCESS_KEY secret_key secret/s3-identity/admin
 # failing the file.
 VAGABOND_TOKEN=$(vault kv get -field=admin secret/vagabond/tokens 2>/dev/null) &&
   export VAGABOND_TOKEN || unset VAGABOND_TOKEN
+
+# The CA the Vagabond CLI verifies the API with, which Vault serves to anyone.
+# Read to a temp file first, so a failed read keeps the last one.
+_mb_vagabond_ca="$HOME/.munchbox/vagabond/ca.crt"
+mkdir -p "${_mb_vagabond_ca%/*}"
+if vault read -field=certificate pki_vagabond/cert/ca 2>/dev/null >"${_mb_vagabond_ca}.tmp"; then
+  mv "${_mb_vagabond_ca}.tmp" "$_mb_vagabond_ca"
+else
+  rm -f "${_mb_vagabond_ca}.tmp"
+fi
+unset _mb_vagabond_ca
 
 # PostgreSQL
 _mb_secret PGUSER username secret/postgres-shared/root

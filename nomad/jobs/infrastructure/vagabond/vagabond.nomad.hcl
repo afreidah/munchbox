@@ -6,12 +6,12 @@
 # Dispatches stateless CI jobs to Cloud Run, Cloud Build and Code Engine first
 # and the homelab agent pool after them, in containers or Firecracker microVMs,
 # and function tasks to OCI Functions. State lives in Postgres. The API takes
-# only the tokens in secret/vagabond/tokens, over plain HTTP, so it stays on the
-# LAN: no Traefik route. Agents dial 4748 over mutual TLS, with certs from
-# pki_vagabond, which signs nothing else.
+# only the tokens in secret/vagabond/tokens, over TLS with the server's
+# pki_vagabond cert, and stays on the LAN: no Traefik route. Agents dial 4748
+# over mutual TLS with the same cert, and pki_vagabond signs nothing else.
 #
 # The job name is what grants secret/vagabond/*, through nomad-workload-self,
-# and its vagabond role adds issuing the server's agent-listener cert.
+# and its vagabond role adds issuing the server's cert.
 # -------------------------------------------------------------------------------
 
 # --- Set by make run from Consul KV deploy/versions/ ---
@@ -82,11 +82,15 @@ job "vagabond" {
       port     = "http"
       provider = "consul"
 
+      # --- Unverified: Consul does not trust pki_vagabond, and the check
+      #     only asks whether the server answers ---
       check {
-        type     = "http"
-        path     = "/v1/health"
-        interval = "10s"
-        timeout  = "2s"
+        type            = "http"
+        protocol        = "https"
+        path            = "/v1/health"
+        interval        = "10s"
+        timeout         = "2s"
+        tls_skip_verify = true
       }
     }
 
@@ -123,10 +127,16 @@ server {
   bind       = "0.0.0.0:4747"
   agent_bind = "0.0.0.0:4748"
 
+  # No ca: API callers authenticate with their tokens, not certificates.
+  tls {
+    cert = "/secrets/server.pem"
+    key  = "/secrets/server-key.pem"
+  }
+
   agent_tls {
-    cert = "/secrets/agent-listener.pem"
-    key  = "/secrets/agent-listener-key.pem"
-    ca   = "/secrets/agent-ca.pem"
+    cert = "/secrets/server.pem"
+    key  = "/secrets/server-key.pem"
+    ca   = "/secrets/ca.pem"
   }
 }
 
@@ -344,13 +354,14 @@ EOH
         perms       = "0400"
       }
 
-      # --- Agent listener cert, key and CA: one issue call, since the args
-      #     match. Read only at startup, so a renewal restarts the task. ---
+      # --- The server's cert, key and CA, for the API and the agent listener:
+      #     one issue call, since the args match. Read only at startup, so a
+      #     renewal restarts the task. ---
       template {
         data        = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-server" "common_name=vagabond.service.consul" "ttl=2160h" }}{{ .Data.certificate }}{{ end }}
 EOH
-        destination = "secrets/agent-listener.pem"
+        destination = "secrets/server.pem"
         change_mode = "restart"
         uid         = 10001
         gid         = 10001
@@ -361,7 +372,7 @@ EOH
         data        = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-server" "common_name=vagabond.service.consul" "ttl=2160h" }}{{ .Data.private_key }}{{ end }}
 EOH
-        destination = "secrets/agent-listener-key.pem"
+        destination = "secrets/server-key.pem"
         change_mode = "restart"
         uid         = 10001
         gid         = 10001
@@ -372,7 +383,7 @@ EOH
         data        = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-server" "common_name=vagabond.service.consul" "ttl=2160h" }}{{ .Data.issuing_ca }}{{ end }}
 EOH
-        destination = "secrets/agent-ca.pem"
+        destination = "secrets/ca.pem"
         change_mode = "restart"
         uid         = 10001
         gid         = 10001
