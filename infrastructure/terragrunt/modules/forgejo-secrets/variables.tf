@@ -21,7 +21,7 @@ variable "forgejo_api_token" {
 }
 
 variable "vault_mount" {
-  description = "Vault KV v2 mount path"
+  description = "Vault mount a secret is read from when it names none of its own"
   type        = string
   default     = "secret"
 }
@@ -39,9 +39,10 @@ variable "repository_name" {
 variable "secrets" {
   description = "Map of secrets to sync from Vault to Forgejo"
   type = map(object({
-    vault_path  = string # Path in Vault KV (e.g., "aptly")
-    vault_field = string # Field name in Vault secret (e.g., "password")
-    secret_name = string # Name of the secret in Forgejo (e.g., "APTLY_PASS")
+    vault_mount = optional(string) # Mount to read from instead of vault_mount (e.g., "pki_vagabond")
+    vault_path  = string           # Path under the mount (e.g., "aptly")
+    vault_field = string           # Field name in Vault secret (e.g., "password")
+    secret_name = string           # Name of the secret in Forgejo (e.g., "APTLY_PASS")
   }))
   default = {}
 }

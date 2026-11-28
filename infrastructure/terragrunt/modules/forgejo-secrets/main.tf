@@ -3,7 +3,8 @@
 # -----------------------------------------------------------------------------
 #
 # Manages Forgejo repository action secrets via the Forgejo API. Secrets are
-# sourced from Vault KV and synced to Forgejo for use in CI/CD pipelines.
+# sourced from Vault, KV unless a secret names another mount, and synced to
+# Forgejo for use in CI/CD pipelines.
 #
 # Author: Alex Freidah / Project: Munchbox
 # -----------------------------------------------------------------------------
@@ -21,12 +22,13 @@ data "forgejo_repository" "repo" {
 # -----------------------------------------------------------------------------
 # VAULT SECRETS
 # -----------------------------------------------------------------------------
-# Read secrets from Vault KV to sync to Forgejo.
+# Read secrets from Vault to sync to Forgejo: KV, or a mount such as a PKI CA's
+# a secret names.
 
 data "vault_generic_secret" "secrets" {
   for_each = var.secrets
 
-  path = "${var.vault_mount}/${each.value.vault_path}"
+  path = "${coalesce(each.value.vault_mount, var.vault_mount)}/${each.value.vault_path}"
 }
 
 # -----------------------------------------------------------------------------

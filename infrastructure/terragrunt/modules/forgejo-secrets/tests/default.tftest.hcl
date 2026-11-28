@@ -17,7 +17,7 @@ mock_provider "forgejo" {
 mock_provider "vault" {
   mock_data "vault_generic_secret" {
     defaults = {
-      data = { token = "mock-token-value", password = "mock-password" }
+      data = { token = "mock-token-value", password = "mock-password", certificate = "mock-ca-pem" }
     }
   }
 }
@@ -83,6 +83,33 @@ run "secret_name_propagates" {
   assert {
     condition     = toset(output.secrets_created) == toset(["SERVICE_A_TOKEN", "SERVICE_B_TOKEN"])
     error_message = "secrets_created must list all created secret names"
+  }
+}
+
+# -------------------------------------------------------------------------
+# A secret naming its own mount is read there; the rest from vault_mount
+# -------------------------------------------------------------------------
+
+run "secret_mount_overrides_default" {
+  command = plan
+
+  variables {
+    secrets = {
+      "kv"  = { vault_path = "service-a", vault_field = "token", secret_name = "SERVICE_A_TOKEN" }
+      "pki" = { vault_mount = "pki_vagabond", vault_path = "cert/ca", vault_field = "certificate", secret_name = "CA_PEM" }
+    }
+  }
+
+  # --- no mount of its own reads from the module's default ---
+  assert {
+    condition     = data.vault_generic_secret.secrets["kv"].path == "secret/service-a"
+    error_message = "a secret without vault_mount must be read from var.vault_mount"
+  }
+
+  # --- its own mount replaces the default ---
+  assert {
+    condition     = data.vault_generic_secret.secrets["pki"].path == "pki_vagabond/cert/ca"
+    error_message = "a secret's vault_mount must replace var.vault_mount"
   }
 }
 
