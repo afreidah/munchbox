@@ -178,6 +178,10 @@ inputs = {
   # --- JWT auth for Nomad workload identity ---
   nomad_jwks_url = "https://192.168.68.61:4646/.well-known/jwks.json"
 
+  # --- JWT auth for Vagabond workload identity: its server signs each task's
+  #     identity, so the JWKS is the server's own, over its API TLS ---
+  vagabond_jwt_enabled = true
+
   # --- Intermediate CAs beside pki_int. Vagabond's server trusts every cert
   #     its CA signs, so its agents get a CA that signs nothing else. ---
   pki_intermediates = {

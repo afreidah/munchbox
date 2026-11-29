@@ -10,6 +10,10 @@
 # pki_vagabond cert, and stays on the LAN: no Traefik route. Agents dial 4748
 # over mutual TLS with the same cert, and pki_vagabond signs nothing else.
 #
+# Tasks with a vault block log in to Vault at jwt-vagabond with an identity the
+# server signs, and read secret/vagabond-jobs/<namespace>/<job>/*. Vault reads
+# the server's signing keys from /.well-known/jwks.json on 4747.
+#
 # The job name is what grants secret/vagabond/*, through nomad-workload-self,
 # and its vagabond role adds issuing the server's cert.
 # -------------------------------------------------------------------------------
@@ -138,6 +142,13 @@ server {
     key  = "/secrets/server-key.pem"
     ca   = "/secrets/ca.pem"
   }
+
+  # Where a task with a vault block logs in, at jwt-vagabond as
+  # vagabond-workloads, with the identity this server signs for it.
+  vault {
+    address = "https://vault.service.consul:8200"
+    ca      = "/secrets/vault-ca.pem"
+  }
 }
 
 # The operator's token, exported by munchbox-env.sh.
@@ -156,15 +167,18 @@ token "ci" {
 }
 
 # Tier 1: the clouds' free quota goes first, and the homelab takes what it can't.
+# It takes Vault secrets for CI jobs that need them; scans never run here.
 provider "homelab" {
-  type = "containerd"
-  tier = 1
+  type  = "containerd"
+  tier  = 1
+  vault = true
 }
 
 # The same agents' Firecracker microVMs, for jobs that name it in providers.
 provider "homelab-vm" {
-  type = "firecracker"
-  tier = 1
+  type  = "firecracker"
+  tier  = 1
+  vault = true
 
   config {
     pool = "homelab"
@@ -178,8 +192,11 @@ store {
 {{ end }}
 
 {{ with secret "secret/data/vagabond/cloud-run" }}
+# Takes Vault secrets: the outside-in scans run here. A run's values sit in its
+# Job until release deletes it.
 provider "gcp-cloud-run" {
-  type = "cloud-run"
+  type  = "cloud-run"
+  vault = true
 
   config {
     project                 = "{{ .Data.data.project }}"
@@ -229,8 +246,11 @@ provider "gcp-cloud-build" {
 {{ end }}
 
 {{ with secret "secret/data/vagabond/code-engine" }}
+# Takes Vault secrets: the outside-in scans run here too. A run's values sit in
+# its job run until release deletes it.
 provider "ibm-code-engine" {
-  type = "code-engine"
+  type  = "code-engine"
+  vault = true
 
   config {
     region     = "{{ .Data.data.region }}"
@@ -384,6 +404,18 @@ EOH
 {{ with secret "pki_vagabond/issue/vagabond-server" "common_name=vagabond.service.consul" "ttl=2160h" }}{{ .Data.issuing_ca }}{{ end }}
 EOH
         destination = "secrets/ca.pem"
+        change_mode = "restart"
+        uid         = 10001
+        gid         = 10001
+        perms       = "0400"
+      }
+
+      # --- The CA Vault's own certificate chains to, for logging tasks in ---
+      template {
+        data        = <<EOH
+{{ with secret "pki_int/cert/ca" }}{{ .Data.certificate }}{{ end }}
+EOH
+        destination = "secrets/vault-ca.pem"
         change_mode = "restart"
         uid         = 10001
         gid         = 10001

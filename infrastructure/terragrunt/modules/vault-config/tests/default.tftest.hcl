@@ -336,6 +336,108 @@ run "workload_self_policy_templated" {
 }
 
 # -------------------------------------------------------------------------
+# Vagabond JWT auth is off unless asked for
+# -------------------------------------------------------------------------
+
+run "vagabond_jwt_disabled_by_default" {
+  command = plan
+
+  # --- no backend, role or policy without vagabond_jwt_enabled ---
+  assert {
+    condition = alltrue([
+      length(vault_jwt_auth_backend.vagabond) == 0,
+      length(vault_jwt_auth_backend_role.vagabond_workloads) == 0,
+      length(vault_policy.vagabond_workload_self) == 0,
+    ])
+    error_message = "Vagabond's JWT auth should not exist unless vagabond_jwt_enabled is true"
+  }
+}
+
+# -------------------------------------------------------------------------
+# Vagabond JWT auth: backend, default role and templated policy
+# -------------------------------------------------------------------------
+
+run "vagabond_jwt_enabled" {
+  command = plan
+
+  variables {
+    vagabond_jwt_enabled = true
+  }
+
+  # --- the accessor is provider-assigned, so it is pinned for the policy body ---
+  override_resource {
+    target          = vault_jwt_auth_backend.vagabond[0]
+    override_during = plan
+    values = {
+      accessor = "auth_jwt_vagabondmock"
+    }
+  }
+
+  # --- the backend reads the server's JWKS, trusting pki_vagabond's CA ---
+  assert {
+    condition = alltrue([
+      vault_jwt_auth_backend.vagabond[0].path == "jwt-vagabond",
+      vault_jwt_auth_backend.vagabond[0].jwks_url == "https://vagabond.service.consul:4747/.well-known/jwks.json",
+      strcontains(vault_jwt_auth_backend.vagabond[0].jwks_ca_pem, "BEGIN CERTIFICATE"),
+      vault_jwt_auth_backend.vagabond[0].default_role == "vagabond-workloads",
+    ])
+    error_message = "jwt-vagabond must read the server's JWKS with pki_vagabond's CA and default to vagabond-workloads"
+  }
+
+  # --- the role binds the audience the server signs for and maps the two claims the policy uses ---
+  assert {
+    condition = alltrue([
+      contains(vault_jwt_auth_backend_role.vagabond_workloads[0].bound_audiences, "vault.io"),
+      vault_jwt_auth_backend_role.vagabond_workloads[0].user_claim == "sub",
+      vault_jwt_auth_backend_role.vagabond_workloads[0].claim_mappings["vagabond_namespace"] == "vagabond_namespace",
+      vault_jwt_auth_backend_role.vagabond_workloads[0].claim_mappings["vagabond_job"] == "vagabond_job",
+      vault_jwt_auth_backend_role.vagabond_workloads[0].token_ttl == 300,
+      contains(vault_jwt_auth_backend_role.vagabond_workloads[0].token_policies, "vagabond-workload-self"),
+    ])
+    error_message = "vagabond-workloads must bind vault.io, map the namespace and job claims, and carry vagabond-workload-self"
+  }
+
+  # --- the policy reads only the task's own namespace and job, templated on the accessor ---
+  assert {
+    condition = alltrue([
+      strcontains(vault_policy.vagabond_workload_self[0].policy, "secret/data/vagabond-jobs/{{identity.entity.aliases.auth_jwt_vagabondmock.metadata.vagabond_namespace}}/{{identity.entity.aliases.auth_jwt_vagabondmock.metadata.vagabond_job}}/*"),
+      !strcontains(vault_policy.vagabond_workload_self[0].policy, "\"create\""),
+      !strcontains(vault_policy.vagabond_workload_self[0].policy, "\"update\""),
+    ])
+    error_message = "vagabond-workload-self must read only secret/vagabond-jobs/<namespace>/<job>/*, templated on the accessor"
+  }
+
+  # --- policy_names lists it ---
+  assert {
+    condition     = output.policy_names["vagabond_workload_self"] == "vagabond-workload-self"
+    error_message = "policy_names must list vagabond-workload-self"
+  }
+}
+
+# -------------------------------------------------------------------------
+# Vagabond's policy goes with policies_enabled; its backend does not
+# -------------------------------------------------------------------------
+
+run "vagabond_jwt_without_policies" {
+  command = plan
+
+  variables {
+    vagabond_jwt_enabled = true
+    policies_enabled     = false
+  }
+
+  # --- the backend and role stay, the policy goes ---
+  assert {
+    condition = alltrue([
+      length(vault_jwt_auth_backend.vagabond) == 1,
+      length(vault_jwt_auth_backend_role.vagabond_workloads) == 1,
+      length(vault_policy.vagabond_workload_self) == 0,
+    ])
+    error_message = "with policies_enabled false only vagabond-workload-self should drop"
+  }
+}
+
+# -------------------------------------------------------------------------
 # enable_database_secrets with two roles fans out per key
 # -------------------------------------------------------------------------
 
