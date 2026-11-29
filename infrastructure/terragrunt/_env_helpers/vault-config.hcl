@@ -110,6 +110,7 @@ locals {
     "gitgogit"                 = { secrets = ["forgejo"] }
     "github-runner-moat"       = { secrets = ["github/moat-runner"] }
     "github-runner-moat-vm"    = { secrets = ["github/moat-runner"] }
+    "go-ci-runner"             = { secrets = ["github/moat-runner"] }
     "haproxy"                  = { secrets = ["redis-shared"] }
     "oracle-watchdog"          = { secrets = ["cloudflare-wandns"] }
     "pihole-exporter"          = { secrets = ["pihole/green"] }

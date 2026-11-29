@@ -15,7 +15,8 @@
 #   * vault-mode -> the scaler passes runner_secret (a Vault KV path under
 #                   secret/data/); the runner reads that repo's PAT and
 #                   self-registers, so no token ever transits Temporal/Nomad meta.
-#                   The nomad-workloads Vault policy must grant read on that path.
+#                   The path must be in go-ci-runner's workload_extra_secrets
+#                   entry in vault-config.
 #
 # LABELS come straight from the queued job's runs-on (meta), so the runner
 # advertises exactly what it was dispatched for -- it never accidentally matches
@@ -74,7 +75,7 @@ job "go-ci-runner" {
       # Needed only by vault-mode dispatches (to read runner_secret); harmless
       # for app-mode, which sets no runner_secret and reads no secret below.
       vault {
-        role        = "nomad-workloads"
+        role        = "go-ci-runner"
         change_mode = "noop"
       }
 
