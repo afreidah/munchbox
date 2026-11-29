@@ -82,8 +82,8 @@ job "vagabond-agent" {
     # -------------------------------------------------------------------------
 
     # --- Prepares /vagabond, the cgroup workloads run under: cpu and memory
-    #     on for its children, and its total capped at one static-analysis
-    #     slot, so the kernel still holds the workloads' sum. No .slice
+    #     on for its children, and its total capped at one go-make slot,
+    #     so the kernel still holds the workloads' sum. No .slice
     #     suffix, so systemd leaves it alone. Safe to rerun with workloads
     #     already inside. ---
     task "cgroup" {
@@ -204,7 +204,7 @@ EOH
         perms       = "0400"
       }
 
-      # --- One static-analysis slot (2000m, 4096 MiB) plus the agent itself.
+      # --- One go-make slot (2000m, 4096 MiB) plus the agent itself.
       #     Check cpu= in the agent's startup log: the MHz-to-cores
       #     conversion decides whether a 2000m workload fits. ---
       resources {

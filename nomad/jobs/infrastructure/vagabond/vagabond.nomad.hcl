@@ -146,7 +146,7 @@ token "admin" {
   management = true
 }
 
-# The vagabond repository's Forgejo CI, which dispatches static-analysis.
+# The vagabond and s3-orchestrator repositories' Forgejo CI, which dispatch go-make.
 token "ci" {
   credentials { file = "/secrets/token-ci" }
 

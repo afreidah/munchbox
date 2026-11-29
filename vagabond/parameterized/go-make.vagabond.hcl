@@ -1,18 +1,20 @@
 # -------------------------------------------------------------------------------
-# static-analysis - Make targets against one commit of a Go repository
+# go-make - Make targets against one commit of a Go repository
 #
 # Project: Munchbox / Author: Alex Freidah
 #
-# Runs on Cloud Run, Cloud Build or Code Engine, and on the homelab pool once
-# their free quota runs out. The repository must be public on GitHub, since no
-# cloud can reach Forgejo.
+# Static checks or unit tests, whichever targets the dispatch names, on Cloud
+# Run, Cloud Build or Code Engine, and on the homelab pool once their free
+# quota runs out. The repository must be public on GitHub, since no cloud can
+# reach Forgejo. The vagabond and s3-orchestrator repositories' Forgejo CI
+# dispatch it twice per push, static checks and tests in parallel.
 #
-#   vagabond job register vagabond/parameterized/static-analysis.vagabond.hcl
+#   vagabond job register vagabond/parameterized/go-make.vagabond.hcl
 #   vagabond job dispatch -meta repo=afreidah/vagabond -meta commit=<sha> \
-#     -meta targets="vet lint fmt-check govulncheck" static-analysis
+#     -meta targets="vet lint fmt-check govulncheck" go-make
 # -------------------------------------------------------------------------------
 
-job "static-analysis" {
+job "go-make" {
   parameterized {
     meta_required = ["repo", "commit", "targets"]
   }
