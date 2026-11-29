@@ -89,7 +89,7 @@ job "github-runner-moat-vm" {
       }
 
       config {
-        image          = "registry.munchbox.cc/moat-runner-vm:1.0.3"
+        image          = "registry.munchbox.cc/moat-runner-vm:1.0.4"
         privileged     = true
         cpu_hard_limit = true
 

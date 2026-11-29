@@ -86,7 +86,7 @@ job "github-runner-moat" {
       }
 
       config {
-        image          = "registry.munchbox.cc/moat-runner-standard:1.0.3"
+        image          = "registry.munchbox.cc/moat-runner-standard:1.0.4"
         privileged     = true
         cpu_hard_limit = true
 
