@@ -10,6 +10,7 @@
 #   - KV v2 Secrets Engine: General-purpose secret storage
 #   - Consul Secrets Engine: Dynamic Consul token generation
 #   - JWT Auth Backend: Nomad workload identity authentication
+#   - JWT Auth Backend: Vagabond workload identity authentication (vagabond.tf)
 #   - Database Secrets Engine: Dynamic PostgreSQL credentials
 #   - PKI Roles: Certificate issuance for Traefik and PostgreSQL
 #   - Policies: Access control for infrastructure components

@@ -57,6 +57,9 @@ output "policy_names" {
     } : {},
     var.jwt_auth_enabled && var.policies_enabled ? {
       nomad_workload_self = vault_policy.nomad_workload_self[0].name
+    } : {},
+    var.vagabond_jwt_enabled && var.policies_enabled ? {
+      vagabond_workload_self = vault_policy.vagabond_workload_self[0].name
     } : {}
   )
 }

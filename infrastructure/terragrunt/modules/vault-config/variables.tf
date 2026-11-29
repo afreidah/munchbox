@@ -108,6 +108,18 @@ variable "nomad_jwks_url" {
   default     = "https://192.168.68.61:4646/.well-known/jwks.json"
 }
 
+variable "vagabond_jwt_enabled" {
+  description = "Enable JWT auth for Vagabond workload identity, which needs pki_vagabond and a server serving its JWKS"
+  type        = bool
+  default     = false
+}
+
+variable "vagabond_jwks_url" {
+  description = "Vagabond server's JWKS URL, served over its API TLS"
+  type        = string
+  default     = "https://vagabond.service.consul:4747/.well-known/jwks.json"
+}
+
 # -------------------------------------------------------------------------
 # DATABASE CONFIGURATION
 # -------------------------------------------------------------------------
