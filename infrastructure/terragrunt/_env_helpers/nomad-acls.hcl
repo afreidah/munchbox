@@ -146,6 +146,10 @@ inputs = {
     "ci-runner" = {
       policies = ["ci-runner"]
     }
+    # --- Vagabond's github-runner: ci-runner's rights ---
+    "github-runner" = {
+      policies = ["ci-runner"]
+    }
     "forgejo-ci-runner" = {
       policies = ["forgejo-ci-runner"]
     }
@@ -183,6 +187,12 @@ inputs = {
     "ci-runner" = {
       vault_path       = "ci-runner-nomad"
       token_key        = "ci-runner"
+      token_field_name = "nomad_token"
+    }
+    # --- The prefix Vagabond lets github-runner read ---
+    "github-runner" = {
+      vault_path       = "vagabond-jobs/default/github-runner/nomad"
+      token_key        = "github-runner"
       token_field_name = "nomad_token"
     }
     "forgejo-ci-runner" = {

@@ -196,6 +196,16 @@ locals {
       EOT
     }
 
+    # --- Vagabond's github-runner: read released versions ---
+    "github-runner" = {
+      description       = "GitHub runner on Vagabond - read released app versions"
+      token_description = "Token for Vagabond's github-runner job reading deploy/versions/"
+      vault_path        = "vagabond-jobs/default/github-runner/consul"
+      rules             = <<-EOT
+        key_prefix "deploy/versions/" { policy = "read" }
+      EOT
+    }
+
     "backup-worker" = {
       description       = "Backup worker - Consul snapshot access"
       token_description = "Token for backup worker Consul snapshots"
