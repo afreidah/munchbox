@@ -1,0 +1,90 @@
+# -------------------------------------------------------------------------------
+# github-runner -- Ephemeral GitHub Actions runner on the homelab pool
+#
+# Project: Munchbox / Author: Alex Freidah
+#
+# Registers with the token the runner scaler mints, takes one workflow job for
+# its labels, then deregisters and exits. Runs on the homelab pool so munchbox's
+# nomad job validate and plan reach Nomad and Consul, with their tokens read
+# from Vault under this job's own prefix.
+#
+#   vagabond job register vagabond/parameterized/github-runner.vagabond.hcl
+#   vagabond job dispatch -meta repo=afreidah/munchbox -meta runner_token=<token> \
+#     -meta labels=self-hosted,tf-deep -meta image=registry.munchbox.cc/ci-runner:<tag> \
+#     github-runner
+# -------------------------------------------------------------------------------
+
+job "github-runner" {
+  parameterized {
+    meta_required = ["repo", "runner_token", "labels", "image"]
+  }
+
+  routing {
+    providers    = ["homelab"]
+    max_cost_usd = 0
+  }
+
+  # ---------------------------------------------------------------------------
+  # Task: runner
+  # ---------------------------------------------------------------------------
+
+  task "runner" {
+    driver = "container"
+
+    vault {}
+
+    config {
+      image = "${meta.image}"
+    }
+
+    env {
+      # --- One job, then gone; the image suffixes the name ---
+      RUNNER_SCOPE        = "repo"
+      REPO_URL            = "https://github.com/${meta.repo}"
+      RUNNER_TOKEN        = "${meta.runner_token}"
+      LABELS              = "${meta.labels}"
+      RUNNER_NAME_PREFIX  = "vagabond"
+      EPHEMERAL           = "true"
+      DISABLE_AUTO_UPDATE = "true"
+      RUN_AS_ROOT         = "false"
+      RUNNER_WORKDIR      = "/tmp/runner-work"
+
+      # --- Nomad API; token and CA from the templates ---
+      NOMAD_ADDR            = "https://192.168.68.61:4646"
+      NOMAD_TLS_SERVER_NAME = "server.global.nomad"
+      NOMAD_CACERT          = "/secrets/munchbox-ca.pem"
+
+      # --- The node's Consul agent, on the shared network ---
+      CONSUL_HTTP_ADDR = "http://127.0.0.1:8500"
+    }
+
+    # --- pki_int signs Nomad's server certificate ---
+    template {
+      destination = "secrets/munchbox-ca.pem"
+      data        = "{{ with secret \"pki_int/cert/ca\" }}{{ .Data.certificate }}{{ end }}"
+    }
+
+    # --- Tokens from terragrunt nomad-acls and consul-acls ---
+    template {
+      env  = true
+      data = <<-EOT
+        {{ with secret "secret/data/vagabond-jobs/default/github-runner/nomad" }}NOMAD_TOKEN={{ .Data.data.nomad_token }}{{ end }}
+        {{ with secret "secret/data/vagabond-jobs/default/github-runner/consul" }}CONSUL_HTTP_TOKEN={{ .Data.data.token }}{{ end }}
+      EOT
+    }
+
+    # --- GitHub over the internet, Nomad and Consul on the LAN ---
+    network {
+      internet = true
+      private  = true
+    }
+
+    resources {
+      cpu    = 2000
+      memory = 2048
+    }
+
+    # --- The scaler's backstop for a runner taking no job ---
+    timeout = "1h"
+  }
+}
