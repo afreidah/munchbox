@@ -6,9 +6,10 @@
 # Dispatches stateless CI jobs to Cloud Run, Cloud Build and Code Engine first
 # and the homelab agent pool after them, in containers or Firecracker microVMs,
 # and function tasks to OCI Functions. State lives in Postgres. The API takes
-# only the tokens in secret/vagabond/tokens, over TLS with the server's
-# pki_vagabond cert, and stays on the LAN: no Traefik route. Agents dial 4748
-# over mutual TLS with the same cert, and pki_vagabond signs nothing else.
+# only the tokens in secret/vagabond/tokens and secret/vagabond/runner-scaler,
+# over TLS with the server's pki_vagabond cert, and stays on the LAN: no
+# Traefik route. Agents dial 4748 over mutual TLS with the same cert, and
+# pki_vagabond signs nothing else.
 #
 # Tasks with a vault block log in to Vault at jwt-vagabond with an identity the
 # server signs, and read secret/vagabond-jobs/<namespace>/<job>/*. Vault reads
@@ -160,6 +161,15 @@ token "admin" {
 # The vagabond and s3-orchestrator repositories' Forgejo CI, which dispatch go-make.
 token "ci" {
   credentials { file = "/secrets/token-ci" }
+
+  namespace "default" {
+    policy = "write"
+  }
+}
+
+# The runner scaler, which dispatches github-runner and lists and cancels its runs.
+token "runner-scaler" {
+  credentials { file = "/secrets/token-runner-scaler" }
 
   namespace "default" {
     policy = "write"
@@ -356,6 +366,17 @@ EOH
 {{ with secret "secret/data/vagabond/tokens" }}{{ .Data.data.ci }}{{ end }}
 EOH
         destination = "secrets/token-ci"
+        change_mode = "restart"
+        uid         = 10001
+        gid         = 10001
+        perms       = "0400"
+      }
+
+      template {
+        data        = <<EOH
+{{ with secret "secret/data/vagabond/runner-scaler" }}{{ .Data.data.token }}{{ end }}
+EOH
+        destination = "secrets/token-runner-scaler"
         change_mode = "restart"
         uid         = 10001
         gid         = 10001

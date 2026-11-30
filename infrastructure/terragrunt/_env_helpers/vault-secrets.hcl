@@ -56,6 +56,7 @@ dependency "passwords" {
       "cinc-console"                = { session_secret = "mock-session-secret" }
       "vagabond/postgres"           = { db_password = "mock-db-password" }
       "vagabond/tokens"             = { admin = "mock-admin-token", ci = "mock-ci-token" }
+      "vagabond/runner-scaler"      = { token = "mock-runner-scaler-token" }
       "blackbox-exporter-external"  = { probe_token = "mock-probe-token" }
       "ovoo"                        = { ticket_secret = "mock-ticket-secret" }
     }
@@ -242,6 +243,11 @@ locals {
     "vagabond/tokens" = {
       source = "passwords"
       key    = "vagabond/tokens"
+    }
+    # --- read by vagabond's server and the runner scaler ---
+    "vagabond/runner-scaler" = {
+      source = "passwords"
+      key    = "vagabond/runner-scaler"
     }
     # --- the job's own prefix, so blackbox-exporter-external reads it with no
     #     extra grant; cloudflare-waf matches it in its probe skip rule ---
