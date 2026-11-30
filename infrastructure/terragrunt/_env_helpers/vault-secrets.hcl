@@ -239,7 +239,8 @@ locals {
       static = { db_username = "vagabond" }
     }
     # --- read by vagabond's server for its token blocks, admin by
-    #     munchbox-env.sh, and ci by the vagabond repository's Forgejo CI ---
+    #     munchbox-env.sh, and ci by the Forgejo CI of vagabond,
+    #     s3-orchestrator and munchbox ---
     "vagabond/tokens" = {
       source = "passwords"
       key    = "vagabond/tokens"

@@ -158,7 +158,7 @@ token "admin" {
   management = true
 }
 
-# The vagabond and s3-orchestrator repositories' Forgejo CI, which dispatch go-make.
+# Forgejo CI: vagabond and s3-orchestrator dispatch go-make, munchbox registers jobs.
 token "ci" {
   credentials { file = "/secrets/token-ci" }
 
