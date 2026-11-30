@@ -11,24 +11,27 @@
 #     reconciles queued depth against the active runners across every dispatched
 #     job -- starting one HandleRunner child per shortfall runner (no external
 #     state store; a job left unserved simply tops the count back up next tick).
-#   * HandleRunner: dispatches one ephemeral runner and reaps it via a backstop
+#   * HandleRunner: dispatches one ephemeral runner on Nomad, or on Vagabond for
+#     a repo or profile with backend = "vagabond", and reaps it via a backstop
 #     timer. app-mode mints a registration token; vault-mode dispatches a
 #     self-registering job (e.g. the moat pools) and mints nothing.
 #
 # Self-authenticating: the task carries only its Workload Identity. The vault{}
 # block exchanges the WI for a Vault token at /secrets/vault_token (the worker
-# reads the GitHub App key and vault-mode runner PATs through it); the default WI
-# is exposed as NOMAD_TOKEN (identity.env) and authorizes the Nomad API via its
-# associated ACL policy. The per-repo config comes from Consul KV (the local
-# agent's default token).
+# reads the GitHub App key, vault-mode runner PATs and its Vagabond API token
+# through it); the default WI is exposed as NOMAD_TOKEN (identity.env) and
+# authorizes the Nomad API via its associated ACL policy. The per-repo config
+# comes from Consul KV (the local agent's default token).
 #
 # Requires (infrastructure/terragrunt):
 #   * vault-config:  policy "ci-runner-scaler" (read secret/github/token-renewer-app,
-#                    secret/github/moat-runner) + workload_vault_role
-#                    "ci-runner-scaler" (bound_claims job_id)
+#                    secret/github/moat-runner, secret/vagabond/runner-scaler)
+#                    + workload_vault_role "ci-runner-scaler" (bound_claims job_id)
+#   * vagabond:      token "runner-scaler" with write on default, and the
+#                    github-runner job registered, for vagabond-backend repos
 #   * nomad workload-identity ACL policy bound to job "ci-runner-scaler" granting
 #     dispatch-job + submit-job on the namespace (covers ci-runner + the moat jobs)
-#   * consul-kv:     "runners/config" = JSON repo->{mode,vaultPath,profiles} map
+#   * consul-kv:     "runners/config" = JSON repo->{mode,backend,vaultPath,profiles} map
 #   * The token-renewer GitHub App must grant Administration + Actions (github.com);
 #     vault-mode repos instead reuse a PAT already in the secret store
 # -------------------------------------------------------------------------------
@@ -170,6 +173,12 @@ job "ci-runner-scaler" {
         env         = true
       }
 
+      # --- pki_vagabond signs the Vagabond API's certificate ---
+      template {
+        data        = "{{ with secret \"pki_vagabond/cert/ca\" }}{{ .Data.certificate }}{{ end }}"
+        destination = "secrets/vagabond-ca.pem"
+      }
+
       env {
         TEMPORAL_ADDRESS            = "temporal-server.service.consul:7233"
         TEMPORAL_NAMESPACE          = "ci"
@@ -195,6 +204,12 @@ job "ci-runner-scaler" {
         GITHUB_APP_VAULT_PATH = "github/token-renewer-app"
         RUNNERS_CONFIG_KEY    = "runners/config"
         RUNNER_JOB_ID         = "ci-runner"
+
+        # --- Vagabond backend: token from Vault, CA templated above ---
+        VAGABOND_ADDR             = "https://vagabond.service.consul:4747"
+        VAGABOND_TLS_CA           = "/secrets/vagabond-ca.pem"
+        VAGABOND_TOKEN_VAULT_PATH = "vagabond/runner-scaler"
+        VAGABOND_RUNNER_JOB_ID    = "github-runner"
       }
 
       # --- Light: a handful of HTTP calls per repo per tick (Consul KV, GitHub

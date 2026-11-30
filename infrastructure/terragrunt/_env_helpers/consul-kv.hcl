@@ -48,9 +48,11 @@ locals {
   #     top-down (first matching label wins): `vm` -> KVM pool, `go` -> the lean
   #     shared go-ci-runner (moat's Go CI once ci.yml carries a `go` label), and
   #     `moat` -> the heavy Cinc pool (chef.yml et al). `vm` is first so a job
-  #     carrying both `vm` and another label still lands on the KVM pool. Object
-  #     literal (not tomap) so the app/vault entries keep their own shapes through
-  #     jsonencode. ---
+  #     carrying both `vm` and another label still lands on the KVM pool.
+  #     `backend` picks where runners run, on a repo or a profile: Nomad when
+  #     unset, or "vagabond" for Vagabond's github-runner on the homelab pool.
+  #     Object literal (not tomap) so the app/vault entries keep their own
+  #     shapes through jsonencode. ---
   runner_scaler_config = merge({
     "afreidah/munchbox"                 = { mode = "app", maxConcurrent = 3 }
     "afreidah/nomad-temporal-jobs"      = { mode = "app", maxConcurrent = 3 }
@@ -59,7 +61,7 @@ locals {
     "afreidah/cloudflare-log-collector" = { mode = "app", maxConcurrent = 1 }
     "afreidah/oracle-watchdog"          = { mode = "app", maxConcurrent = 1 }
     "afreidah/personal-site"            = { mode = "app", maxConcurrent = 1 }
-    "afreidah/vagabond"                 = { mode = "app", maxConcurrent = 1 }
+    "afreidah/vagabond"                 = { mode = "app", backend = "vagabond", maxConcurrent = 1 }
     # poll/register split: we're only write on moat, so poll with a low-priv PAT
     # and register with the owner's admin PAT.
     "ev-the-dev/moat" = {

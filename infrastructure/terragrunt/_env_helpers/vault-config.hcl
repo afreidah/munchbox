@@ -419,7 +419,9 @@ inputs = {
     #     static moat runners self-register with; the scaler only reads it.
     #     forgejo-mode repos are polled and minted with one instance API token at
     #     secret/forgejo/scaler: Forgejo issues registration tokens against the
-    #     same credential that reads the queue, so there is no second one. ---
+    #     same credential that reads the queue, so there is no second one.
+    #     Runners on the vagabond backend are dispatched with the API token at
+    #     secret/vagabond/runner-scaler. ---
     "ci-runner-scaler" = {
       policy = <<-EOT
         path "secret/data/github/token-renewer-app" {
@@ -435,6 +437,9 @@ inputs = {
           capabilities = ["read"]
         }
         path "secret/data/forgejo/scaler" {
+          capabilities = ["read"]
+        }
+        path "secret/data/vagabond/runner-scaler" {
           capabilities = ["read"]
         }
       EOT

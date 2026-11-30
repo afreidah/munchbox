@@ -9,14 +9,19 @@
 # from Vault under this job's own prefix.
 #
 #   vagabond job register vagabond/parameterized/github-runner.vagabond.hcl
-#   vagabond job dispatch -meta repo=afreidah/munchbox -meta runner_token=<token> \
-#     -meta labels=self-hosted,tf-deep -meta image=registry.munchbox.cc/ci-runner:<tag> \
-#     github-runner
+#   vagabond job dispatch -meta repo_url=https://github.com/afreidah/munchbox \
+#     -meta runner_token=<token> -meta labels=self-hosted,tf-deep github-runner
 # -------------------------------------------------------------------------------
 
 job "github-runner" {
   parameterized {
-    meta_required = ["repo", "runner_token", "labels", "image"]
+    meta_required = ["repo_url", "runner_token", "labels"]
+    meta_optional = ["runner_image"]
+  }
+
+  # --- The image when a scaler profile names none ---
+  meta {
+    runner_image = "registry.munchbox.cc/ci-runner:latest"
   }
 
   routing {
@@ -34,13 +39,13 @@ job "github-runner" {
     vault {}
 
     config {
-      image = "${meta.image}"
+      image = "${meta.runner_image}"
     }
 
     env {
       # --- One job, then gone; the image suffixes the name ---
       RUNNER_SCOPE        = "repo"
-      REPO_URL            = "https://github.com/${meta.repo}"
+      REPO_URL            = "${meta.repo_url}"
       RUNNER_TOKEN        = "${meta.runner_token}"
       LABELS              = "${meta.labels}"
       RUNNER_NAME_PREFIX  = "vagabond"

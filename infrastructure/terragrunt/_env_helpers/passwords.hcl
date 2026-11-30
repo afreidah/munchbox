@@ -41,6 +41,10 @@ locals {
       admin = { length = 48, special = false }
       ci    = { length = 48, special = false }
     }
+    # --- the runner scaler's vagabond token, kept apart from admin ---
+    "vagabond/runner-scaler" = {
+      token = { length = 48, special = false }
+    }
     # --- blackbox-exporter-external sends it as a header that Cloudflare's WAF
     #     skips bot challenges for; no specials because it lands in a header and
     #     a rule expression ---
