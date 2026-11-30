@@ -32,8 +32,8 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Deploy the Nomad jobs this push changed, and purge the jobs it moved into
-  # deprecated/.
+  # Deploy the Nomad jobs this push changed, purge the jobs it moved into
+  # deprecated/, and register the Vagabond jobs it changed.
   #
   # Scope comes from diffing against the last commit this workflow deployed,
   # recorded in Consul KV by the job below. A push event's own base SHA is not
@@ -41,7 +41,7 @@ jobs:
   # can deliver several commits as a single push.
   # ---------------------------------------------------------------------------
   nomad:
-    name: Deploy changed Nomad jobs
+    name: Deploy changed Nomad and Vagabond jobs
     runs-on: ops
     env:
       # Jobs that must never be deployed or purged from here: the first two
@@ -72,7 +72,7 @@ jobs:
           # everything instead would redeploy the whole cluster.
           if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
             echo "no usable base (got '${base:-<unset>}'); skipping deploys this run"
-            { echo "jobs="; echo "purge="; } >> "$GITHUB_OUTPUT"
+            { echo "jobs="; echo "purge="; echo "specs="; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -132,10 +132,17 @@ jobs:
             | sort -u \
             | tr '\n' ' ')
 
+          # A Vagabond job file is registered by its path, since the job's name
+          # is inside it. A deleted file's job stays registered.
+          specs=$(git diff --diff-filter=d --name-only "$base" "${{ github.sha }}" -- vagabond/ \
+            | awk '/\.vagabond\.hcl$/' \
+            | tr '\n' ' ')
+
           echo "base: $base"
           echo "changed jobs: ${jobs:-<none>}"
           echo "retired jobs: ${purge:-<none>}"
-          { echo "jobs=${jobs}"; echo "purge=${purge}"; } >> "$GITHUB_OUTPUT"
+          echo "changed vagabond jobs: ${specs:-<none>}"
+          { echo "jobs=${jobs}"; echo "purge=${purge}"; echo "specs=${specs}"; } >> "$GITHUB_OUTPUT"
 
       - name: Deploy
         if: ${{ steps.range.outputs.jobs != '' }}
@@ -160,6 +167,37 @@ jobs:
             fi
             echo "=== $job ==="
             ( cd nomad && make run JOB="$job" ) || { echo "::error title=deploy::$job failed"; rc=1; }
+          done
+          exit $rc
+
+      # After Deploy, so a push that also changes the Vagabond server registers
+      # against the redeployed one. The CLI runs in its own container, which
+      # the host's Docker daemon cannot give this job's files, so the CA and
+      # the job file are copied in before it starts.
+      - name: Register changed Vagabond jobs
+        if: ${{ steps.range.outputs.specs != '' }}
+        env:
+          VAGABOND_TOKEN: ${{ secrets.VAGABOND_TOKEN }}
+          VAGABOND_CA_PEM: ${{ secrets.VAGABOND_CA_PEM }}
+        run: |
+          set -euo pipefail
+
+          printf '%s\n' "$VAGABOND_CA_PEM" > vagabond-ca.pem
+          docker pull -q registry.munchbox.cc/vagabond:latest
+
+          rc=0
+          for spec in ${{ steps.range.outputs.specs }}; do
+            echo "=== $spec ==="
+            cid=$(docker create \
+              -e VAGABOND_ADDR=https://vagabond.service.consul:4747 \
+              -e VAGABOND_TLS_CA=/tmp/vagabond-ca.pem \
+              -e VAGABOND_TOKEN \
+              registry.munchbox.cc/vagabond:latest \
+              job register /tmp/job.vagabond.hcl)
+            docker cp vagabond-ca.pem "$cid:/tmp/vagabond-ca.pem"
+            docker cp "$spec" "$cid:/tmp/job.vagabond.hcl"
+            docker start -a "$cid" || { echo "::error title=register::$spec failed"; rc=1; }
+            docker rm -f "$cid" >/dev/null
           done
           exit $rc
 

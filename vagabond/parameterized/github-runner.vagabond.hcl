@@ -6,7 +6,8 @@
 # Registers with the token the runner scaler mints, takes one workflow job for
 # its labels, then deregisters and exits. Runs on the homelab pool so munchbox's
 # nomad job validate and plan reach Nomad and Consul, with their tokens read
-# from Vault under this job's own prefix.
+# from Vault under this job's own prefix. munchbox's post-merge deploy registers
+# it when this file changes.
 #
 #   vagabond job register vagabond/parameterized/github-runner.vagabond.hcl
 #   vagabond job dispatch -meta repo_url=https://github.com/afreidah/munchbox \

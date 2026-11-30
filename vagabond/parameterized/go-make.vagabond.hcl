@@ -7,7 +7,8 @@
 # Run, Cloud Build or Code Engine, and on the homelab pool once their free
 # quota runs out. The repository must be public on GitHub, since no cloud can
 # reach Forgejo. The vagabond and s3-orchestrator repositories' Forgejo CI
-# dispatch it twice per push, static checks and tests in parallel.
+# dispatch it twice per push, static checks and tests in parallel. munchbox's
+# post-merge deploy registers it when this file changes.
 #
 #   vagabond job register vagabond/parameterized/go-make.vagabond.hcl
 #   vagabond job dispatch -meta repo=afreidah/vagabond -meta commit=<sha> \

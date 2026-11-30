@@ -35,8 +35,8 @@ locals {
     "vagabond/postgres" = {
       db_password = { length = 32, special = false }
     }
-    # --- vagabond's API tokens: admin manages everything, ci dispatches in
-    #     default. No specials because each is sent as a header. ---
+    # --- vagabond's API tokens: admin manages everything, ci dispatches and
+    #     registers in default. No specials because each is sent as a header. ---
     "vagabond/tokens" = {
       admin = { length = 48, special = false }
       ci    = { length = 48, special = false }

@@ -101,10 +101,10 @@ locals {
   }
 
   # --- Secrets one repository gets on top of its set, keyed by repository.
-  #     The repositories whose workflows dispatch go-make to Vagabond use
-  #     the ci token, which writes the default namespace only, and verify
-  #     the API's certificate against pki_vagabond's CA, which Vault serves
-  #     to anyone. ---
+  #     The repositories whose workflows dispatch go-make to Vagabond, and
+  #     munchbox, whose deploy registers its Vagabond jobs, use the ci token,
+  #     which writes the default namespace only, and verify the API's
+  #     certificate against pki_vagabond's CA, which Vault serves to anyone. ---
   vagabond_dispatch = {
     "vagabond-token" = {
       vault_path  = "vagabond/tokens"
@@ -122,6 +122,7 @@ locals {
   repository_secrets = {
     vagabond          = local.vagabond_dispatch
     "s3-orchestrator" = local.vagabond_dispatch
+    munchbox          = local.vagabond_dispatch
   }
 }
 
