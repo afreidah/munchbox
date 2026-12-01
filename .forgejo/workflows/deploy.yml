@@ -171,9 +171,9 @@ jobs:
           exit $rc
 
       # After Deploy, so a push that also changes the Vagabond server registers
-      # against the redeployed one. The CLI runs in its own container, which
-      # the host's Docker daemon cannot give this job's files, so the CA and
-      # the job file are copied in before it starts.
+      # against the redeployed one. The register API takes the job file's text
+      # as Source, so curl does it: this job container cannot reach the Docker
+      # socket the vagabond image would need.
       - name: Register changed Vagabond jobs
         if: ${{ steps.range.outputs.specs != '' }}
         env:
@@ -183,21 +183,17 @@ jobs:
           set -euo pipefail
 
           printf '%s\n' "$VAGABOND_CA_PEM" > vagabond-ca.pem
-          docker pull -q registry.munchbox.cc/vagabond:latest
 
+          # --fail-with-body so a refused file fails with the server's reason.
           rc=0
           for spec in ${{ steps.range.outputs.specs }}; do
             echo "=== $spec ==="
-            cid=$(docker create \
-              -e VAGABOND_ADDR=https://vagabond.service.consul:4747 \
-              -e VAGABOND_TLS_CA=/tmp/vagabond-ca.pem \
-              -e VAGABOND_TOKEN \
-              registry.munchbox.cc/vagabond:latest \
-              job register /tmp/job.vagabond.hcl)
-            docker cp vagabond-ca.pem "$cid:/tmp/vagabond-ca.pem"
-            docker cp "$spec" "$cid:/tmp/job.vagabond.hcl"
-            docker start -a "$cid" || { echo "::error title=register::$spec failed"; rc=1; }
-            docker rm -f "$cid" >/dev/null
+            jq -Rs '{Source: .}' "$spec" \
+              | curl -sS --fail-with-body --cacert vagabond-ca.pem \
+                  -H "X-Vagabond-Token: ${VAGABOND_TOKEN}" \
+                  --data-binary @- https://vagabond.service.consul:4747/v1/jobs \
+              || { echo "::error title=register::$spec failed"; rc=1; }
+            echo
           done
           exit $rc
 
