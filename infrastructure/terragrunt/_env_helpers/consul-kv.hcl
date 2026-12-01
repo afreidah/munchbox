@@ -56,7 +56,7 @@ locals {
   runner_scaler_config = merge({
     "afreidah/munchbox"                 = { mode = "app", maxConcurrent = 3 }
     "afreidah/nomad-temporal-jobs"      = { mode = "app", maxConcurrent = 3 }
-    "afreidah/s3-orchestrator"          = { mode = "app", maxConcurrent = 1 }
+    "afreidah/s3-orchestrator"          = { mode = "app", backend = "vagabond", maxConcurrent = 1 }
     "afreidah/g3"                       = { mode = "app", maxConcurrent = 1 }
     "afreidah/cloudflare-log-collector" = { mode = "app", maxConcurrent = 1 }
     "afreidah/oracle-watchdog"          = { mode = "app", maxConcurrent = 1 }
