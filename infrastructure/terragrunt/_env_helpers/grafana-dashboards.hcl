@@ -15,9 +15,10 @@
 # (http://grafana.service.consul:3030) to bypass oauth2-proxy. Credentials
 # come from TF_VAR_grafana_admin_{user,password} exported by munchbox-env.sh.
 #
-# The s3-orchestrator dashboard is not on disk here. It ships with the code it
-# graphs, and a release publishes it to the artifact bucket, so this leaf reads
-# it back at the released version rather than holding a second copy that drifts.
+# The s3-orchestrator and Vagabond dashboards are not on disk here. Each ships
+# with the code it graphs, and a release publishes it to the artifact bucket,
+# so this leaf reads it back at the released version rather than holding a
+# second copy that drifts.
 #
 # Author: Alex Freidah / Project: Munchbox
 # -----------------------------------------------------------------------------
@@ -47,8 +48,9 @@ locals {
   root      = read_terragrunt_config(find_in_parent_folders("root.hcl"))
   artifacts = local.root.locals.s3_orchestrator_artifacts
 
-  # --- written by the s3-orchestrator release workflow ---
+  # --- written by each repository's release workflow ---
   s3_orchestrator_version = run_cmd("--terragrunt-quiet", "consul", "kv", "get", "deploy/versions/s3-orchestrator")
+  vagabond_version        = run_cmd("--terragrunt-quiet", "consul", "kv", "get", "deploy/versions/vagabond")
 }
 
 inputs = {
@@ -61,6 +63,10 @@ inputs = {
     "s3-orchestrator" = {
       bucket = local.artifacts.bucket
       key    = "s3-orchestrator/grafana/${local.s3_orchestrator_version}/s3-orchestrator.json"
+    }
+    "vagabond" = {
+      bucket = local.artifacts.bucket
+      key    = "vagabond/grafana/${local.vagabond_version}/vagabond.json"
     }
   }
 
