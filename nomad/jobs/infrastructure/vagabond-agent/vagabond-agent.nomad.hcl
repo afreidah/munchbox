@@ -9,7 +9,8 @@
 # /vagabond, outside the task's cgroup, so stopping or redeploying the agent
 # leaves them running. Dials vagabond.service.consul:4748 over mutual TLS with
 # a cert from pki_vagabond; the cert's common name is the node name, and the
-# vagabond-agent role only issues the names it lists.
+# vagabond-agent role only issues the names it lists. Prometheus scrapes
+# plain-HTTP metrics on 4750, and traces go to Tempo.
 #
 # Workloads run as root on the host network, so it stays off ingress nodes.
 # -------------------------------------------------------------------------------
@@ -54,9 +55,12 @@ job "vagabond-agent" {
   group "agent" {
     count = 1
 
-    # --- Network Configuration: the agent dials out and listens on nothing ---
+    # --- Network Configuration: the agent dials out and listens only for metrics ---
     network {
       mode = "host"
+      port "metrics" {
+        static = 4750
+      }
     }
 
     # --- Restart Policy ---
@@ -75,6 +79,14 @@ job "vagabond-agent" {
       delay_function = "exponential"
       max_delay      = "1m"
       unlimited      = false
+    }
+
+    # --- Service Registration: only for Prometheus to find ---
+    service {
+      name     = "vagabond-agent"
+      port     = "metrics"
+      provider = "consul"
+      tags     = ["metrics"]
     }
 
     # -------------------------------------------------------------------------
@@ -154,6 +166,7 @@ job "vagabond-agent" {
         privileged         = true
         cgroupns           = "host"
         cpu_hard_limit     = true
+        ports              = ["metrics"]
 
         args = [
           "agent",
@@ -165,6 +178,8 @@ job "vagabond-agent" {
           "-cgroup-parent", "/vagabond",
           "-firecracker",
           "-log-json",
+          "-telemetry-bind", "0.0.0.0:4750",
+          "-trace-endpoint", "http://tempo.service.consul:4317",
         ]
 
         volumes = [

@@ -9,7 +9,8 @@
 # only the tokens in secret/vagabond/tokens and secret/vagabond/runner-scaler,
 # over TLS with the server's pki_vagabond cert, and stays on the LAN: no
 # Traefik route. Agents dial 4748 over mutual TLS with the same cert, and
-# pki_vagabond signs nothing else.
+# pki_vagabond signs nothing else. Prometheus scrapes plain-HTTP metrics on
+# 4749, and traces go to Tempo.
 #
 # Tasks with a vault block log in to Vault at jwt-vagabond with an identity the
 # server signs, and read secret/vagabond-jobs/<namespace>/<job>/*. Vault reads
@@ -61,6 +62,9 @@ job "vagabond" {
       port "agent" {
         static = 4748
       }
+      port "metrics" {
+        static = 4749
+      }
     }
 
     # --- Restart Policy ---
@@ -86,6 +90,9 @@ job "vagabond" {
       name     = "vagabond"
       port     = "http"
       provider = "consul"
+
+      # --- Scraped on the metrics port, not the TLS API this service names ---
+      tags = ["metrics", "scrape-port=4749"]
 
       # --- Unverified: Consul does not trust pki_vagabond, and the check
       #     only asks whether the server answers ---
@@ -120,9 +127,16 @@ job "vagabond" {
       config {
         image              = "registry.munchbox.cc/vagabond:${var.vagabond_version}"
         image_pull_timeout = "10m"
-        ports              = ["http", "agent"]
+        ports              = ["http", "agent", "metrics"]
         network_mode       = "host"
-        args               = ["server", "-config", "/secrets/config.hcl", "-log-json"]
+
+        args = [
+          "server",
+          "-config", "/secrets/config.hcl",
+          "-log-json",
+          "-telemetry-bind", "0.0.0.0:4749",
+          "-trace-endpoint", "http://tempo.service.consul:4317",
+        ]
       }
 
       # --- Configuration rendered by Vault; uid is the image's appuser ---
