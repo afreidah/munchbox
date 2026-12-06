@@ -271,8 +271,9 @@ daemon:
       }
 
       resources {
-        cpu    = 200
-        memory = 256
+        cpu        = 200
+        memory     = 256
+        memory_max = 1024
       }
 
       kill_timeout = "30s"
