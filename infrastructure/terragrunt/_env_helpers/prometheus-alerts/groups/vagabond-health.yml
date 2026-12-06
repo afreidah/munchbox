@@ -1,0 +1,62 @@
+# vagabond-health alert group
+# Vagabond compute broker: the server (job vagabond) and the homelab agent
+# (job vagabond-agent), from the metrics each serves.
+
+- name: vagabond-health
+  interval: 30s
+  rules:
+    - alert: VagabondDown
+      expr: up{job="vagabond"} == 0
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Vagabond server is down"
+        description: "The Vagabond server is not responding to metrics scrapes, so nothing is dispatched."
+
+    # The server only reports pools that have an agent, so an empty pool is a missing series.
+    - alert: VagabondNoAgents
+      expr: up{job="vagabond"} == 1 unless on () vagabond_nodes_connected{pool="homelab"}
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "No Vagabond agent connected"
+        description: "The Vagabond server has no agent in the homelab pool, so nothing runs on the homelab."
+
+    - alert: VagabondProviderUnhealthy
+      expr: vagabond_provider_healthy == 0 and on (provider) vagabond_provider_enabled == 1
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Vagabond provider unhealthy"
+        description: "Provider {{ $labels.provider }} is enabled but has failed its capability reads for 15 minutes."
+
+    # The limits sit below the free tiers, and admission refuses a provider work its pool cannot fit.
+    - alert: VagabondQuotaHigh
+      expr: vagabond_quota_used / vagabond_quota_limit * 100 > 90
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Vagabond quota pool nearly used"
+        description: "Provider {{ $labels.provider }} pool {{ $labels.pool }} is at {{ $value | printf \"%.1f\" }}% of its {{ $labels.meter }} limit."
+
+    - alert: VagabondUpkeepFailing
+      expr: vagabond_upkeep_consecutive_failures >= 3
+      for: 1m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Vagabond upkeep task failing"
+        description: "Upkeep task {{ $labels.task }} has failed {{ $value }} times in a row."
+
+    - alert: VagabondPanics
+      expr: increase(vagabond_panics_recovered_total[15m]) > 0
+      for: 0m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Vagabond recovered a panic"
+        description: "{{ $labels.job }} on {{ $labels.instance }} recovered from a panic in the last 15 minutes; its log has the stack."
