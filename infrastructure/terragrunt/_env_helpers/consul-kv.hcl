@@ -61,7 +61,16 @@ locals {
     "afreidah/cloudflare-log-collector" = { mode = "app", maxConcurrent = 1 }
     "afreidah/oracle-watchdog"          = { mode = "app", maxConcurrent = 1 }
     "afreidah/personal-site"            = { mode = "app", maxConcurrent = 1 }
-    "afreidah/vagabond"                 = { mode = "app", backend = "vagabond", maxConcurrent = 1 }
+    # `vagabond` jobs go to the runner job on any free provider; the rest keep
+    # the homelab github-runner.
+    "afreidah/vagabond" = {
+      mode          = "app"
+      backend       = "vagabond"
+      maxConcurrent = 1
+      profiles = [
+        { label = "vagabond", job = "runner", maxConcurrent = 3 },
+      ]
+    }
     # poll/register split: we're only write on moat, so poll with a low-priv PAT
     # and register with the owner's admin PAT.
     "ev-the-dev/moat" = {
