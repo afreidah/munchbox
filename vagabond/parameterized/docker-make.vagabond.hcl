@@ -44,7 +44,7 @@ job "docker-make" {
           if [ "$tries" -gt 60 ]; then cat /var/log/dockerd.log; exit 1; fi
           sleep 1
         done
-        apk add --no-cache -q make curl
+        apk add --no-cache -q make curl coreutils
         docker run --privileged --rm tonistiigi/binfmt --install all >/dev/null
         git init -q /src
         cd /src
