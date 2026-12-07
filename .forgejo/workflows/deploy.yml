@@ -239,11 +239,13 @@ jobs:
   # src/vault-cert-manager -- it is a submodule and builds no image.
   #
   # Each image owns its own build: the Makefile declares the platforms and tags,
-  # and this runs `make push` exactly as it would be run by hand, so CI never
-  # decides the build strategy.
+  # and Vagabond's docker-make job runs `make -C <dir> push` exactly as it would
+  # be run by hand, so CI never decides the build strategy. Each build runs in a
+  # Firecracker microVM with its own kernel and Docker daemon, which installs
+  # the qemu handlers for the arm64 half, rather than on this runner's Docker.
   #
-  # binfmt is installed first because the clients carry no qemu handlers, so
-  # buildx would otherwise report only amd64 and the multi-arch push would fail.
+  # The homelab pool has one build slot and Vagabond does not queue, so a
+  # dispatch refused for room is tried again every 30s for up to 30 minutes.
   # ---------------------------------------------------------------------------
   images:
     name: Build and push changed images
@@ -287,15 +289,47 @@ jobs:
 
       - name: Build and push
         if: ${{ steps.range.outputs.images != '' }}
+        env:
+          VAGABOND_TOKEN: ${{ secrets.VAGABOND_TOKEN }}
+          VAGABOND_CA_PEM: ${{ secrets.VAGABOND_CA_PEM }}
         run: |
           set -euo pipefail
 
-          docker run --privileged --rm tonistiigi/binfmt --install all
+          printf '%s\n' "$VAGABOND_CA_PEM" > vagabond-ca.pem
+
+          # build dispatches docker-make with make's arguments in $1. The CLI's
+          # container cannot see this one's files, so the CA is copied in. Exit
+          # 2 naming no room means the slot was taken, so it tries again.
+          build() {
+            deadline=$(( $(date +%s) + 1800 ))
+            while :; do
+              cid=$(docker create --pull always \
+                -e VAGABOND_ADDR=https://vagabond.service.consul:4747 \
+                -e VAGABOND_TLS_CA=/tmp/vagabond-ca.pem \
+                -e VAGABOND_TOKEN \
+                registry.munchbox.cc/vagabond:latest \
+                job dispatch \
+                  -meta repo=afreidah/munchbox \
+                  -meta commit=${{ github.sha }} \
+                  -meta targets="$1" \
+                  docker-make)
+              docker cp vagabond-ca.pem "$cid:/tmp/vagabond-ca.pem"
+              rc=0
+              docker start -a "$cid" || rc=$?
+              full=$(docker logs "$cid" 2>&1 | grep -c -e resources-exceeded -e 'has room' || true)
+              docker rm -f "$cid" >/dev/null
+              if [ "$rc" -ne 2 ] || [ "$full" = 0 ] || [ "$(date +%s)" -ge "$deadline" ]; then
+                return "$rc"
+              fi
+              echo "The homelab pool has no room; trying again in 30s."
+              sleep 30
+            done
+          }
 
           rc=0
           for dir in ${{ steps.range.outputs.images }}; do
             echo "=== $dir ==="
-            make -C "$dir" push || { echo "::error title=build::$dir failed"; rc=1; }
+            build "-C $dir push" || { echo "::error title=build::$dir failed"; rc=1; }
           done
           exit $rc
 
