@@ -32,12 +32,12 @@ job "docker-make" {
   task "make" {
     driver = "container"
 
-    # --- dockerd, QEMU for the arm64 half, then the commit's targets ---
+    # --- dockerd without dind's wrapper, which fails in a microVM's root cgroup ---
     config {
       image   = "docker:29.10.1-dind"
       command = "sh"
       args = ["-ec", <<-EOT
-        dockerd-entrypoint.sh dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+        dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
         tries=0
         until docker info >/dev/null 2>&1; do
           tries=$((tries + 1))
