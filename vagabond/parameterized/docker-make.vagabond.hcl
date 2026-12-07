@@ -32,12 +32,12 @@ job "docker-make" {
   task "make" {
     driver = "container"
 
-    # --- dockerd without dind's cgroup wrapper, on legacy iptables: the guest kernel has no nf_tables ---
+    # --- dockerd without dind's cgroup wrapper, on legacy iptables without raw: the guest kernel has neither nf_tables nor raw ---
     config {
       image   = "docker:29.10.1-dind"
       command = "sh"
       args = ["-ec", <<-EOT
-        PATH=/usr/local/sbin/.iptables-legacy:$PATH dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+        PATH=/usr/local/sbin/.iptables-legacy:$PATH DOCKER_INSECURE_NO_IPTABLES_RAW=1 dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
         tries=0
         until docker info >/dev/null 2>&1; do
           tries=$((tries + 1))
