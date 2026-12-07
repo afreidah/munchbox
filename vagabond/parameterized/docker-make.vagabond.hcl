@@ -32,12 +32,12 @@ job "docker-make" {
   task "make" {
     driver = "container"
 
-    # --- dockerd without dind's wrapper, which fails in a microVM's root cgroup ---
+    # --- dockerd without dind's cgroup wrapper, on legacy iptables: the guest kernel has no nf_tables ---
     config {
       image   = "docker:29.10.1-dind"
       command = "sh"
       args = ["-ec", <<-EOT
-        dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+        PATH=/usr/local/sbin/.iptables-legacy:$PATH dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
         tries=0
         until docker info >/dev/null 2>&1; do
           tries=$((tries + 1))
