@@ -157,7 +157,8 @@ job "vagabond-agent" {
       #     it names must be visible here too. For -firecracker: the host's
       #     PID namespace, so microVMs outlive the container and a restarted
       #     agent finds them by pid; and the host's /dev, where each microVM's
-      #     devmapper root drive appears after the container started. ---
+      #     devmapper root drive appears after the container started. -dns is
+      #     the node's dnsmasq, which knows LAN and .consul names. ---
       config {
         image              = "registry.munchbox.cc/vagabond:${var.vagabond_agent_version}"
         image_pull_timeout = "10m"
@@ -177,6 +178,7 @@ job "vagabond-agent" {
           "-tls-key", "/secrets/agent-key.pem",
           "-cgroup-parent", "/vagabond",
           "-firecracker",
+          "-dns", "${attr.unique.network.ip-address}",
           "-log-json",
           "-telemetry-bind", "0.0.0.0:4750",
           "-trace-endpoint", "http://tempo.service.consul:4317",
