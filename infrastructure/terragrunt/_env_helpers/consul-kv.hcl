@@ -61,9 +61,7 @@ locals {
     "afreidah/cloudflare-log-collector" = { mode = "app", maxConcurrent = 1 }
     "afreidah/oracle-watchdog"          = { mode = "app", maxConcurrent = 1 }
     "afreidah/personal-site"            = { mode = "app", maxConcurrent = 1 }
-    # `vagabond` jobs go to the runner job on any free provider and
-    # `vagabond-large` ones to its 8 GB twin, as many at once as a pull request
-    # queues of each; the rest keep the homelab github-runner.
+    # --- free-provider runners at 4 and 8 GB; the rest on github-runner ---
     "afreidah/vagabond" = {
       mode          = "app"
       backend       = "vagabond"
@@ -124,7 +122,6 @@ locals {
     "cloudflare-log-collector",
     "g3",
     "flight-fetcher",
-    "vagabond",
     "personal-site",
   ]
 
