@@ -4,8 +4,9 @@
 #
 # Syncs secrets from Vault to GitHub repository Actions secrets. Path-keyed on
 # the leaf dir name: one leaf per repository, named for it, since the module
-# manages a single repository's secrets. The provider authenticates with
-# GITHUB_TOKEN, which needs admin on the repository.
+# manages a single repository's secrets. The provider authenticates as the
+# token renewer's GitHub App, installed on every repository with secrets write;
+# munchbox-env.sh exports its ID and key from Vault.
 #
 # Author: Alex Freidah / Project: Munchbox
 # -----------------------------------------------------------------------------
@@ -55,10 +56,13 @@ locals {
   }
 }
 
+# --- installation_id: the App's installation on the afreidah account ---
 inputs = {
-  github_token     = get_env("GITHUB_TOKEN", "")
-  vault_mount      = "secret"
-  repository_owner = "afreidah"
-  repository_name  = local.repository
-  secrets          = local.repository_secrets[local.repository]
+  github_app_id              = get_env("TF_VAR_github_app_id", "")
+  github_app_installation_id = "141667948"
+  github_app_pem             = get_env("TF_VAR_github_app_pem", "")
+  vault_mount                = "secret"
+  repository_owner           = "afreidah"
+  repository_name            = local.repository
+  secrets                    = local.repository_secrets[local.repository]
 }

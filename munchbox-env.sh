@@ -241,6 +241,10 @@ _mb_secret TF_VAR_pihole_password_secondary password secret/pihole/logan
 # Forgejo (for Terraform/Terragrunt)
 _mb_secret FORGEJO_API_TOKEN api_token secret/forgejo
 
+# GitHub App (for Terraform/Terragrunt repository secrets)
+_mb_secret TF_VAR_github_app_id app_id secret/github/token-renewer-app
+_mb_secret TF_VAR_github_app_pem private_key secret/github/token-renewer-app
+
 # Grafana (for Terraform/Terragrunt dashboard provisioning)
 _mb_secret TF_VAR_grafana_admin_user admin_user secret/grafana
 _mb_secret TF_VAR_grafana_admin_password admin_password secret/grafana
