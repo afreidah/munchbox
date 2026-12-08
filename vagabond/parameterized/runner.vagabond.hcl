@@ -21,9 +21,9 @@ job "runner" {
     meta_optional = ["runner_image"]
   }
 
-  # --- The image when a scaler profile names none; public, so a cloud can pull it ---
+  # --- Default image; on GHCR, since Cloud Run takes only official Docker Hub images ---
   meta {
-    runner_image = "myoung34/github-runner:2.337.0-ubuntu-jammy"
+    runner_image = "ghcr.io/myoung34/docker-github-actions-runner:2.337.0-ubuntu-jammy"
   }
 
   # --- Free allowances first, then homelab, by the providers' tiers ---
