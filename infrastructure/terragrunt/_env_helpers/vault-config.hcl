@@ -23,6 +23,7 @@ locals {
     "dns",
     "forgejo",
     "gcp/adc",
+    "github/token-renewer-app",
     "grafana",
     "ibm-cloud",
     "jellyfin",
