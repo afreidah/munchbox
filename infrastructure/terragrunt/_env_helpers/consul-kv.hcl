@@ -61,16 +61,16 @@ locals {
     "afreidah/cloudflare-log-collector" = { mode = "app", maxConcurrent = 1 }
     "afreidah/oracle-watchdog"          = { mode = "app", maxConcurrent = 1 }
     "afreidah/personal-site"            = { mode = "app", maxConcurrent = 1 }
-    # `vagabond` jobs go to the runner job on any free provider, four at once
-    # for the four a pull request queues, and `vagabond-large` ones to its 8 GB
-    # twin; the rest keep the homelab github-runner.
+    # `vagabond` jobs go to the runner job on any free provider and
+    # `vagabond-large` ones to its 8 GB twin, as many at once as a pull request
+    # queues of each; the rest keep the homelab github-runner.
     "afreidah/vagabond" = {
       mode          = "app"
       backend       = "vagabond"
       maxConcurrent = 1
       profiles = [
-        { label = "vagabond", job = "runner", maxConcurrent = 4 },
-        { label = "vagabond-large", job = "runner-large", maxConcurrent = 1 },
+        { label = "vagabond", job = "runner", maxConcurrent = 5 },
+        { label = "vagabond-large", job = "runner-large", maxConcurrent = 2 },
       ]
     }
     # poll/register split: we're only write on moat, so poll with a low-priv PAT
