@@ -19,9 +19,11 @@ mock_provider "vault" {
 }
 
 variables {
-  github_token     = "mock-token"
-  repository_owner = "afreidah"
-  repository_name  = "vagabond"
+  github_app_id              = "123456"
+  github_app_installation_id = "654321"
+  github_app_pem             = "mock-pem"
+  repository_owner           = "afreidah"
+  repository_name            = "vagabond"
   secrets = {
     "token-a" = { vault_path = "service-a", vault_field = "token", secret_name = "SERVICE_A_TOKEN" }
     "token-b" = { vault_path = "service-b", vault_field = "token", secret_name = "SERVICE_B_TOKEN" }

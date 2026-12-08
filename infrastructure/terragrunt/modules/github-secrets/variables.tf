@@ -2,8 +2,18 @@
 # GITHUB SECRETS MODULE - VARIABLES
 # -----------------------------------------------------------------------------
 
-variable "github_token" {
-  description = "GitHub token with admin on the repository; sourced from GITHUB_TOKEN via env_helper."
+variable "github_app_id" {
+  description = "ID of the GitHub App the provider authenticates as; sourced from TF_VAR_github_app_id via env_helper."
+  type        = string
+}
+
+variable "github_app_installation_id" {
+  description = "ID of the App's installation on the repository owner's account, which must grant secrets write"
+  type        = string
+}
+
+variable "github_app_pem" {
+  description = "The App's private key, PEM contents; sourced from TF_VAR_github_app_pem via env_helper."
   type        = string
   sensitive   = true
 }
