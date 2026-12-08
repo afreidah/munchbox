@@ -43,6 +43,9 @@ job "runner" {
       image = "${meta.runner_image}"
     }
 
+    # --- The image's own directory, where its entrypoint finds the runner; Cloud Build starts in /workspace ---
+    working_directory = "/actions-runner"
+
     # --- One job, then gone; the image suffixes the name ---
     env {
       RUNNER_SCOPE        = "repo"
