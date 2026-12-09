@@ -60,8 +60,8 @@ job "github-runner" {
       NOMAD_TLS_SERVER_NAME = "server.global.nomad"
       NOMAD_CACERT          = "/secrets/munchbox-ca.pem"
 
-      # --- The node's Consul agent, on the shared network ---
-      CONSUL_HTTP_ADDR = "http://127.0.0.1:8500"
+      # --- Consul's servers; 127.0.0.1 is the container itself ---
+      CONSUL_HTTP_ADDR = "http://consul.service.consul:8500"
     }
 
     # --- pki_int signs Nomad's server certificate ---
