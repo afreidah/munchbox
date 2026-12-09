@@ -93,11 +93,7 @@ job "vagabond-agent" {
     # Task: cgroup (prestart)
     # -------------------------------------------------------------------------
 
-    # --- Prepares /vagabond, the cgroup workloads run under: cpu and memory
-    #     on for its children, and its total capped at one go-make slot,
-    #     so the kernel still holds the workloads' sum. No .slice
-    #     suffix, so systemd leaves it alone. Safe to rerun with workloads
-    #     already inside. ---
+    # --- /vagabond caps the workloads' sum at two 2000m slots ---
     task "cgroup" {
       driver = "docker"
 
@@ -115,8 +111,8 @@ job "vagabond-agent" {
           cg=/sys/fs/cgroup/vagabond
           mkdir -p "$cg"
           echo "+cpu +memory" > "$cg/cgroup.subtree_control"
-          echo "200000 100000" > "$cg/cpu.max"
-          echo $((4608 * 1024 * 1024)) > "$cg/memory.max"
+          echo "400000 100000" > "$cg/cpu.max"
+          echo $((6656 * 1024 * 1024)) > "$cg/memory.max"
         EOT
         ]
       }
@@ -221,12 +217,10 @@ EOH
         perms       = "0400"
       }
 
-      # --- One go-make slot (2000m, 4096 MiB) plus the agent itself.
-      #     Check cpu= in the agent's startup log: the MHz-to-cores
-      #     conversion decides whether a 2000m workload fits. ---
+      # --- Two 2000m slots: 10000 MHz is 4006m at 2496 MHz ---
       resources {
-        cpu    = 5000
-        memory = 4608
+        cpu    = 10000
+        memory = 6656
       }
 
       # --- Termination ---
