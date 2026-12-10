@@ -201,23 +201,25 @@ job "vagabond-agent" {
           ]
         }
 
-        # --- Cert, key and CA from one issue call; renewal restarts ---
+        # --- One issue call; SIGHUP reloads cert and key, a new CA restarts ---
         template {
-          data        = <<EOH
+          data          = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-agent" (printf "common_name=%s" (env "node.unique.name")) "ttl=2160h" }}{{ .Data.certificate }}{{ end }}
 EOH
-          destination = "secrets/agent.pem"
-          change_mode = "restart"
-          perms       = "0400"
+          destination   = "secrets/agent.pem"
+          change_mode   = "signal"
+          change_signal = "SIGHUP"
+          perms         = "0400"
         }
 
         template {
-          data        = <<EOH
+          data          = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-agent" (printf "common_name=%s" (env "node.unique.name")) "ttl=2160h" }}{{ .Data.private_key }}{{ end }}
 EOH
-          destination = "secrets/agent-key.pem"
-          change_mode = "restart"
-          perms       = "0400"
+          destination   = "secrets/agent-key.pem"
+          change_mode   = "signal"
+          change_signal = "SIGHUP"
+          perms         = "0400"
         }
 
         template {
