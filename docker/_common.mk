@@ -18,9 +18,8 @@
 # --- Optional overrides (set before include) ---
 #   REGISTRY     registry host                       (default registry.munchbox.cc)
 #   TAG          mutable tag                          (default latest)
-#   PLATFORMS    push target platforms                (default linux/amd64,linux/arm64)
+#   PLATFORMS    push target platforms, built in turn (default linux/amd64,linux/arm64)
 #   EXTRA_TAGS   additional tags to stamp             (e.g. pg18 pg18-patroni4.0.4)
-#   CACHE        set to 1 to enable registry build cache
 #   CONTEXT      docker build context                 (default .)
 
 REGISTRY   ?= registry.munchbox.cc
@@ -35,14 +34,7 @@ GIT_SHA    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(s
 FULL_IMAGE := $(REGISTRY)/$(IMAGE)
 IMAGE_TAGS := $(TAG) $(GIT_SHA) $(EXTRA_TAGS)
 TAG_FLAGS  := $(foreach t,$(IMAGE_TAGS),-t $(FULL_IMAGE):$(t))
-
-# --- Optional registry build cache ---
-comma := ,
-ifdef CACHE
-CACHE_REF  := $(FULL_IMAGE):cache
-CACHE_FROM := --cache-from type=registry$(comma)ref=$(CACHE_REF)
-CACHE_TO   := --cache-to type=registry$(comma)ref=$(CACHE_REF)$(comma)mode=max
-endif
+comma      := ,
 
 .DEFAULT_GOAL := help
 .PHONY: help builder build build-multiarch push sha tags clean
@@ -59,11 +51,19 @@ build: ## Build for the local architecture (fresh base pull)
 	docker build --pull $(TAG_FLAGS) $(CONTEXT)
 
 build-multiarch: builder ## Build for the current platform into the local daemon
-	docker buildx build --pull $(CACHE_FROM) $(TAG_FLAGS) --load $(CONTEXT)
+	docker buildx build --builder $(BUILDER) --pull $(TAG_FLAGS) --load $(CONTEXT)
 
-push: builder ## Build and push $(PLATFORMS) to the registry
-	docker buildx build --pull --platform $(PLATFORMS) \
-		$(CACHE_FROM) $(CACHE_TO) $(TAG_FLAGS) --push $(CONTEXT)
+# --- One platform at a time, so the disk only holds one build ---
+push: builder ## Build and push each of $(PLATFORMS) alone, then tag them as one image
+	@set -eux; meta=$$(mktemp); refs=""; \
+	for platform in $(subst $(comma), ,$(PLATFORMS)); do \
+		docker buildx build --builder $(BUILDER) --pull --platform $$platform --metadata-file $$meta \
+			--output type=image,name=$(FULL_IMAGE),push-by-digest=true,name-canonical=true,push=true $(CONTEXT); \
+		refs="$$refs $(FULL_IMAGE)@$$(sed -n 's/.*"containerimage.digest": *"\([^"]*\)".*/\1/p' $$meta)"; \
+		docker buildx prune --builder $(BUILDER) --all --force; \
+	done; \
+	rm -f $$meta; \
+	docker buildx imagetools create $(TAG_FLAGS) $$refs
 
 sha: ## Print the immutable git-sha image ref (paste into the Nomad job)
 	@echo $(FULL_IMAGE):$(GIT_SHA)
