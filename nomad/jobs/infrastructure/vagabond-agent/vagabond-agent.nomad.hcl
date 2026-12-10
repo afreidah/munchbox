@@ -1,37 +1,47 @@
 # -------------------------------------------------------------------------------
-# vagabond-agent - Homelab node for the Vagabond homelab pool
+# vagabond-agent -- Agent nodes for the Vagabond homelab pool
 #
 # Project: Munchbox / Author: Alex Freidah
 #
-# Joins the server's homelab pool and runs its workloads on the host's
-# containerd, and in Firecracker microVMs through the vagabond-firecracker it
-# starts. Its capacity is this task's reservation, but workloads run under
-# /vagabond, outside the task's cgroup, so stopping or redeploying the agent
-# leaves them running. Dials vagabond.service.consul:4748 over mutual TLS with
-# a cert from pki_vagabond; the cert's common name is the node name, and the
-# vagabond-agent role only issues the names it lists. Prometheus scrapes
-# plain-HTTP metrics on 4750, and traces go to Tempo.
-#
-# Workloads run as root on the host network, so it stays off ingress nodes.
+# Joins the server's homelab pool over mutual TLS and runs its workloads on the
+# host's containerd, and on nomad-client-04 also in Firecracker microVMs; the
+# Oracle ARM nodes have no /dev/kvm. Workloads run under /vagabond, outside the
+# task's cgroup, so redeploying the agent leaves them running. The cert's
+# common name is the node name, which the vagabond-agent PKI role must list.
 # -------------------------------------------------------------------------------
 
-# --- Set by make run from Consul KV deploy/versions/vagabond-agent, which a
-#     release writes with the server's: the two speak one protocol version. ---
+# --- Set by make run from deploy/versions/vagabond-agent ---
 variable "vagabond_agent_version" {
   type = string
+}
+
+# --- Each node set's names, /vagabond cap and reservation ---
+locals {
+  pools = {
+    homelab = {
+      nodes   = "^nomad-client-04$"
+      count   = 1
+      cpu_max = "200000 100000"
+      cpu     = 5000 # 2003m at 2496 MHz a core
+      memory  = 4608
+      flags   = ["-firecracker"]
+    }
+    oracle = {
+      nodes   = "^oraclearm[12]$"
+      count   = 2
+      cpu_max = "100000 100000"
+      cpu     = 2050 # 1025m at 2000 MHz a core
+      memory  = 2304
+      flags   = []
+    }
+  }
 }
 
 job "vagabond-agent" {
   region      = "global"
   datacenters = ["munchbox"]
   type        = "service"
-  node_pool   = "default"
-
-  # --- The one node the vagabond-agent PKI role issues a name for ---
-  constraint {
-    attribute = "${node.unique.name}"
-    value     = "nomad-client-04"
-  }
+  node_pool   = "all"
 
   # ---------------------------------------------------------------------------
   # Update Strategy
@@ -49,183 +59,184 @@ job "vagabond-agent" {
   }
 
   # ---------------------------------------------------------------------------
-  # Task Group: agent
+  # Task Groups: homelab and oracle
   # ---------------------------------------------------------------------------
 
-  group "agent" {
-    count = 1
+  dynamic "group" {
+    for_each = local.pools
+    labels   = [group.key]
 
-    # --- Network Configuration: the agent dials out and listens only for metrics ---
-    network {
-      mode = "host"
-      port "metrics" {
-        static = 4750
-      }
-    }
+    content {
+      count = group.value.count
 
-    # --- Restart Policy ---
-    restart {
-      attempts = 3
-      interval = "5m"
-      delay    = "15s"
-      mode     = "fail"
-    }
-
-    # --- Reschedule Policy ---
-    reschedule {
-      attempts       = 3
-      interval       = "30m"
-      delay          = "5s"
-      delay_function = "exponential"
-      max_delay      = "1m"
-      unlimited      = false
-    }
-
-    # --- Service Registration: only for Prometheus to find ---
-    service {
-      name     = "vagabond-agent"
-      port     = "metrics"
-      provider = "consul"
-      tags     = ["metrics"]
-    }
-
-    # -------------------------------------------------------------------------
-    # Task: cgroup (prestart)
-    # -------------------------------------------------------------------------
-
-    # --- /vagabond caps the workloads' sum at two 2000m slots ---
-    task "cgroup" {
-      driver = "docker"
-
-      lifecycle {
-        hook    = "prestart"
-        sidecar = false
+      # --- The names the vagabond-agent PKI role issues ---
+      constraint {
+        attribute = "${node.unique.name}"
+        operator  = "regexp"
+        value     = group.value.nodes
       }
 
-      config {
-        image      = "busybox:1.38.0"
-        privileged = true
-        cgroupns   = "host"
-        command    = "sh"
-        args = ["-ec", <<-EOT
-          cg=/sys/fs/cgroup/vagabond
-          mkdir -p "$cg"
-          echo "+cpu +memory" > "$cg/cgroup.subtree_control"
-          echo "400000 100000" > "$cg/cpu.max"
-          echo $((6656 * 1024 * 1024)) > "$cg/memory.max"
-        EOT
-        ]
+      constraint {
+        operator = "distinct_hosts"
+        value    = "true"
       }
 
-      resources {
-        cpu    = 50
-        memory = 32
-      }
-    }
-
-    # -------------------------------------------------------------------------
-    # Task: agent
-    # -------------------------------------------------------------------------
-
-    task "agent" {
-      driver = "docker"
-
-      # --- The image defaults to appuser; containerd's socket needs root ---
-      user = "root"
-
-      vault {
-        role        = "vagabond-agent"
-        change_mode = "noop"
+      # --- The agent dials out and listens only for metrics ---
+      network {
+        mode = "host"
+        port "metrics" {
+          static = 4750
+        }
       }
 
-      identity {
-        env  = true
-        file = true
-        aud  = ["vault.io"]
+      restart {
+        attempts = 3
+        interval = "5m"
+        delay    = "15s"
+        mode     = "fail"
       }
 
-      # --- The host cgroup namespace lets the agent read its real cgroup, and
-      #     cpu_hard_limit turns the cpu reservation into the cpu.max it reads
-      #     as capacity. privileged lets it mount image rootfs. The data
-      #     dir has the same path inside and out, because containerd resolves
-      #     the log mounts on the host. containerd's client mounts each image's
-      #     rootfs in the agent to read its /etc/group, so the snapshot layers
-      #     it names must be visible here too. For -firecracker: the host's
-      #     PID namespace, so microVMs outlive the container and a restarted
-      #     agent finds them by pid; and the host's /dev, where each microVM's
-      #     devmapper root drive appears after the container started. -dns is
-      #     the node's dnsmasq, which knows LAN and .consul names. ---
-      config {
-        image              = "registry.munchbox.cc/vagabond:${var.vagabond_agent_version}"
-        image_pull_timeout = "10m"
-        network_mode       = "host"
-        pid_mode           = "host"
-        privileged         = true
-        cgroupns           = "host"
-        cpu_hard_limit     = true
-        ports              = ["metrics"]
-
-        args = [
-          "agent",
-          "-server", "vagabond.service.consul:4748",
-          "-pool", "homelab",
-          "-tls-ca", "/secrets/ca.pem",
-          "-tls-cert", "/secrets/agent.pem",
-          "-tls-key", "/secrets/agent-key.pem",
-          "-cgroup-parent", "/vagabond",
-          "-firecracker",
-          "-dns", "${attr.unique.network.ip-address}",
-          "-log-json",
-          "-telemetry-bind", "0.0.0.0:4750",
-          "-trace-endpoint", "http://tempo.service.consul:4317",
-        ]
-
-        volumes = [
-          "/run/containerd/containerd.sock:/run/containerd/containerd.sock",
-          "/var/lib/vagabond:/var/lib/vagabond",
-          "/var/lib/containerd:/var/lib/containerd:ro",
-          "/dev:/dev",
-        ]
+      reschedule {
+        attempts       = 3
+        interval       = "30m"
+        delay          = "5s"
+        delay_function = "exponential"
+        max_delay      = "1m"
+        unlimited      = false
       }
 
-      # --- Cert, key and CA: one issue call, since the args match. Read only
-      #     at startup, so a renewal restarts the task. ---
-      template {
-        data        = <<EOH
+      # --- Only for Prometheus to find ---
+      service {
+        name     = "vagabond-agent"
+        port     = "metrics"
+        provider = "consul"
+        tags     = ["metrics"]
+      }
+
+      # -----------------------------------------------------------------------
+      # Task: cgroup (prestart)
+      # -----------------------------------------------------------------------
+
+      # --- /vagabond caps the workloads' sum at the node's slot ---
+      task "cgroup" {
+        driver = "docker"
+
+        lifecycle {
+          hook    = "prestart"
+          sidecar = false
+        }
+
+        config {
+          image      = "busybox:1.38.0"
+          privileged = true
+          cgroupns   = "host"
+          command    = "sh"
+          args = ["-ec", <<-EOT
+            cg=/sys/fs/cgroup/vagabond
+            mkdir -p "$cg"
+            echo "+cpu +memory" > "$cg/cgroup.subtree_control"
+            echo "${group.value.cpu_max}" > "$cg/cpu.max"
+            echo $((${group.value.memory} * 1024 * 1024)) > "$cg/memory.max"
+          EOT
+          ]
+        }
+
+        resources {
+          cpu    = 50
+          memory = 32
+        }
+      }
+
+      # -----------------------------------------------------------------------
+      # Task: agent
+      # -----------------------------------------------------------------------
+
+      task "agent" {
+        driver = "docker"
+
+        # --- The image defaults to appuser; containerd's socket needs root ---
+        user = "root"
+
+        vault {
+          role        = "vagabond-agent"
+          change_mode = "noop"
+        }
+
+        identity {
+          env  = true
+          file = true
+          aud  = ["vault.io"]
+        }
+
+        # --- Host namespaces; data dir at the same path inside and out ---
+        config {
+          image              = "registry.munchbox.cc/vagabond:${var.vagabond_agent_version}"
+          image_pull_timeout = "10m"
+          network_mode       = "host"
+          pid_mode           = "host"
+          privileged         = true
+          cgroupns           = "host"
+          cpu_hard_limit     = true # the reservation becomes the cpu.max read as capacity
+          ports              = ["metrics"]
+
+          args = concat([
+            "agent",
+            "-server", "vagabond.service.consul:4748",
+            "-pool", "homelab",
+            "-tls-ca", "/secrets/ca.pem",
+            "-tls-cert", "/secrets/agent.pem",
+            "-tls-key", "/secrets/agent-key.pem",
+            "-cgroup-parent", "/vagabond",
+            "-dns", "${attr.unique.network.ip-address}",
+            "-log-json",
+            "-telemetry-bind", "0.0.0.0:4750",
+            "-trace-endpoint", "http://tempo.service.consul:4317",
+          ], group.value.flags)
+
+          volumes = [
+            "/run/containerd/containerd.sock:/run/containerd/containerd.sock",
+            "/var/lib/vagabond:/var/lib/vagabond",
+            "/var/lib/containerd:/var/lib/containerd:ro", # image layers the client mounts
+            "/dev:/dev",                                  # microVM root drives appear after start
+          ]
+        }
+
+        # --- Cert, key and CA from one issue call; renewal restarts ---
+        template {
+          data        = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-agent" (printf "common_name=%s" (env "node.unique.name")) "ttl=2160h" }}{{ .Data.certificate }}{{ end }}
 EOH
-        destination = "secrets/agent.pem"
-        change_mode = "restart"
-        perms       = "0400"
-      }
+          destination = "secrets/agent.pem"
+          change_mode = "restart"
+          perms       = "0400"
+        }
 
-      template {
-        data        = <<EOH
+        template {
+          data        = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-agent" (printf "common_name=%s" (env "node.unique.name")) "ttl=2160h" }}{{ .Data.private_key }}{{ end }}
 EOH
-        destination = "secrets/agent-key.pem"
-        change_mode = "restart"
-        perms       = "0400"
-      }
+          destination = "secrets/agent-key.pem"
+          change_mode = "restart"
+          perms       = "0400"
+        }
 
-      template {
-        data        = <<EOH
+        template {
+          data        = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-agent" (printf "common_name=%s" (env "node.unique.name")) "ttl=2160h" }}{{ .Data.issuing_ca }}{{ end }}
 EOH
-        destination = "secrets/ca.pem"
-        change_mode = "restart"
-        perms       = "0400"
-      }
+          destination = "secrets/ca.pem"
+          change_mode = "restart"
+          perms       = "0400"
+        }
 
-      # --- Two 2000m slots: 10000 MHz is 4006m at 2496 MHz ---
-      resources {
-        cpu    = 10000
-        memory = 6656
-      }
+        resources {
+          cpu    = group.value.cpu
+          memory = group.value.memory
+        }
 
-      # --- Termination ---
-      kill_timeout = "15s"
-      kill_signal  = "SIGTERM"
+        kill_timeout = "15s"
+        kill_signal  = "SIGTERM"
+      }
     }
   }
 }

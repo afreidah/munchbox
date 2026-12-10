@@ -192,10 +192,15 @@ token "runner-scaler" {
 
 # Tier 1: the clouds' free quota goes first, and the homelab takes what it can't.
 # It takes Vault secrets for CI jobs that need them; scans never run here.
+# Packed, so a runner fills an Oracle node's slot before nomad-client-04's.
 provider "homelab" {
   type  = "containerd"
   tier  = 1
   vault = true
+
+  config {
+    placement = "pack"
+  }
 }
 
 # The same agents' Firecracker microVMs, for jobs that name it in providers.
