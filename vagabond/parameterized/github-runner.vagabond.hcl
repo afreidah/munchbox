@@ -85,8 +85,9 @@ job "github-runner" {
       private  = true
     }
 
+    # --- Fits an Oracle node's 1000m slot ---
     resources {
-      cpu    = 2000
+      cpu    = 1000
       memory = 2048
     }
 
