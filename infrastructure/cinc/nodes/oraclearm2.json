@@ -96,11 +96,15 @@
           "vault_field": "private_key",
           "post_up": [
             "iptables -I INPUT -p udp --dport 51820 -j ACCEPT",
-            "iptables -I INPUT -i wg1 -j ACCEPT"
+            "iptables -I INPUT -i wg1 -j ACCEPT",
+            "iptables -I INPUT -s 172.30.0.0/16 -d 10.200.0.14 -p udp --dport 53 -j ACCEPT",
+            "iptables -I INPUT -s 172.30.0.0/16 -d 10.200.0.14 -p tcp --dport 53 -j ACCEPT"
           ],
           "post_down": [
             "iptables -D INPUT -p udp --dport 51820 -j ACCEPT",
-            "iptables -D INPUT -i wg1 -j ACCEPT"
+            "iptables -D INPUT -i wg1 -j ACCEPT",
+            "iptables -D INPUT -s 172.30.0.0/16 -d 10.200.0.14 -p udp --dport 53 -j ACCEPT",
+            "iptables -D INPUT -s 172.30.0.0/16 -d 10.200.0.14 -p tcp --dport 53 -j ACCEPT"
           ],
           "peers": [
             {
