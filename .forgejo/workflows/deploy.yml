@@ -171,9 +171,10 @@ jobs:
           exit $rc
 
       # After Deploy, so a push that also changes the Vagabond server registers
-      # against the redeployed one. The register API takes the job file's text
-      # as Source, so curl does it: this job container cannot reach the Docker
-      # socket the vagabond image would need.
+      # against the redeployed one, retrying for a minute while it comes up.
+      # The register API takes the job file's text as Source, so curl does it:
+      # this job container cannot reach the Docker socket the vagabond image
+      # would need.
       - name: Register changed Vagabond jobs
         if: ${{ steps.range.outputs.specs != '' }}
         env:
@@ -189,7 +190,7 @@ jobs:
           for spec in ${{ steps.range.outputs.specs }}; do
             echo "=== $spec ==="
             jq -Rs '{Source: .}' "$spec" \
-              | curl -sS --fail-with-body --cacert vagabond-ca.pem \
+              | curl -sS --fail-with-body --retry 12 --retry-delay 5 --retry-connrefused --cacert vagabond-ca.pem \
                   -H "X-Vagabond-Token: ${VAGABOND_TOKEN}" \
                   --data-binary @- https://vagabond.service.consul:4747/v1/jobs \
               || { echo "::error title=register::$spec failed"; rc=1; }

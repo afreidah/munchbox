@@ -414,29 +414,29 @@ EOH
         perms       = "0400"
       }
 
-      # --- The server's cert, key and CA, for the API and the agent listener:
-      #     one issue call, since the args match. Read only at startup, so a
-      #     renewal restarts the task. ---
+      # --- One issue call; SIGHUP reloads cert and key, a new CA restarts ---
       template {
-        data        = <<EOH
+        data          = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-server" "common_name=vagabond.service.consul" "ttl=2160h" }}{{ .Data.certificate }}{{ end }}
 EOH
-        destination = "secrets/server.pem"
-        change_mode = "restart"
-        uid         = 10001
-        gid         = 10001
-        perms       = "0400"
+        destination   = "secrets/server.pem"
+        change_mode   = "signal"
+        change_signal = "SIGHUP"
+        uid           = 10001
+        gid           = 10001
+        perms         = "0400"
       }
 
       template {
-        data        = <<EOH
+        data          = <<EOH
 {{ with secret "pki_vagabond/issue/vagabond-server" "common_name=vagabond.service.consul" "ttl=2160h" }}{{ .Data.private_key }}{{ end }}
 EOH
-        destination = "secrets/server-key.pem"
-        change_mode = "restart"
-        uid         = 10001
-        gid         = 10001
-        perms       = "0400"
+        destination   = "secrets/server-key.pem"
+        change_mode   = "signal"
+        change_signal = "SIGHUP"
+        uid           = 10001
+        gid           = 10001
+        perms         = "0400"
       }
 
       template {
