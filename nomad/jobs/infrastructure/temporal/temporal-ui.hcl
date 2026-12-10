@@ -17,8 +17,9 @@ host_network = true
 size         = "small"
 storage      = "ephemeral"
 
-# --- Placement ---
-node = "any"
+# --- Off the Oracle ARM nodes, which hold Vagabond's slots ---
+node      = "any"
+node_pool = "default"
 
 # --- Environment variables ---
 env = {

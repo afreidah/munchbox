@@ -232,11 +232,10 @@ inputs = {
       ttl                         = tostring(2160 * 3600)
     }
 
-    # --- vagabond-agent: the cert's name is the agent's node name, so only
-    #     the nodes listed here can join a pool. Client auth only. ---
+    # --- vagabond-agent: only the nodes named here can join a pool ---
     "vagabond-agent" = {
       backend                     = "pki_vagabond"
-      allowed_domains             = ["nomad-client-04"]
+      allowed_domains             = ["nomad-client-04", "oraclearm1", "oraclearm2"]
       allow_subdomains            = false
       allow_bare_domains          = true
       allow_localhost             = false
