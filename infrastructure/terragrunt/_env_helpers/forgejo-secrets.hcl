@@ -120,7 +120,6 @@ locals {
   }
 
   repository_secrets = {
-    vagabond          = local.vagabond_dispatch
     "s3-orchestrator" = local.vagabond_dispatch
     munchbox          = local.vagabond_dispatch
   }
