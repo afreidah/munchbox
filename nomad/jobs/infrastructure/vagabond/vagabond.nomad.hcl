@@ -12,7 +12,7 @@
 # pki_vagabond signs nothing else. Prometheus scrapes plain-HTTP metrics on
 # 4749, and traces go to Tempo.
 #
-# The service proxy on 4750 answers <job>.<namespace>.svc.munchbox.cc for
+# The service proxy on 4751 answers <job>.<namespace>.svc.munchbox.cc for
 # request-driven services. Traefik routes it from the LAN only and ends TLS
 # with the wildcard, which carries *.default.svc.munchbox.cc for it.
 #
@@ -57,7 +57,7 @@ job "vagabond" {
   group "vagabond" {
     count = 1
 
-    # --- Network Configuration ---
+    # --- Network: proxy on 4751, as the agents hold 4750 ---
     network {
       mode = "host"
       port "http" {
@@ -70,7 +70,7 @@ job "vagabond" {
         static = 4749
       }
       port "proxy" {
-        static = 4750
+        static = 4751
       }
     }
 
@@ -188,7 +188,7 @@ server {
 
   # Plain HTTP: Traefik ends TLS in front of it.
   proxy {
-    bind   = "0.0.0.0:4750"
+    bind   = "0.0.0.0:4751"
     domain = "svc.munchbox.cc"
   }
 
