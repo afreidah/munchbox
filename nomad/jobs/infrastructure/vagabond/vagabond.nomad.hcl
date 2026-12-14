@@ -12,6 +12,10 @@
 # pki_vagabond signs nothing else. Prometheus scrapes plain-HTTP metrics on
 # 4749, and traces go to Tempo.
 #
+# The service proxy on 4750 answers <job>.<namespace>.svc.munchbox.cc for
+# request-driven services. Traefik routes it from the LAN only and ends TLS
+# with the wildcard, which carries *.default.svc.munchbox.cc for it.
+#
 # Tasks with a vault block log in to Vault at jwt-vagabond with an identity the
 # server signs, and read secret/vagabond-jobs/<namespace>/<job>/*. Vault reads
 # the server's signing keys from /.well-known/jwks.json on 4747.
@@ -65,6 +69,9 @@ job "vagabond" {
       port "metrics" {
         static = 4749
       }
+      port "proxy" {
+        static = 4750
+      }
     }
 
     # --- Restart Policy ---
@@ -106,6 +113,27 @@ job "vagabond" {
       }
     }
 
+    # --- TCP check: the proxy has no health path, unknown hosts 404 ---
+    service {
+      name     = "vagabond-proxy"
+      port     = "proxy"
+      provider = "consul"
+
+      tags = [
+        "traefik.enable=true",
+        "traefik.http.routers.vagabond-proxy.rule=HostRegexp(`^.+\\.svc\\.munchbox\\.cc$`)",
+        "traefik.http.routers.vagabond-proxy.entrypoints=websecure",
+        "traefik.http.routers.vagabond-proxy.tls=true",
+        "traefik.http.routers.vagabond-proxy.middlewares=dashboard-allowlan@file",
+      ]
+
+      check {
+        type     = "tcp"
+        interval = "10s"
+        timeout  = "2s"
+      }
+    }
+
     # -------------------------------------------------------------------------
     # Task: vagabond
     # -------------------------------------------------------------------------
@@ -127,7 +155,7 @@ job "vagabond" {
       config {
         image              = "registry.munchbox.cc/vagabond:${var.vagabond_version}"
         image_pull_timeout = "10m"
-        ports              = ["http", "agent", "metrics"]
+        ports              = ["http", "agent", "metrics", "proxy"]
         network_mode       = "host"
 
         args = [
@@ -156,6 +184,12 @@ server {
     cert = "/secrets/server.pem"
     key  = "/secrets/server-key.pem"
     ca   = "/secrets/ca.pem"
+  }
+
+  # Plain HTTP: Traefik ends TLS in front of it.
+  proxy {
+    bind   = "0.0.0.0:4750"
+    domain = "svc.munchbox.cc"
   }
 
   # Where a task with a vault block logs in, at jwt-vagabond as
