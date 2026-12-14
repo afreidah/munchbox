@@ -320,7 +320,7 @@ EOH
 
   # --- HTTP to HTTPS redirect for *.munchbox.cc ---
   [http.routers.http-redirect]
-    rule        = "HostRegexp(`{host:.+\\.munchbox\\.cc}`)"
+    rule        = "HostRegexp(`^.+\\.munchbox\\.cc$`)"
     entryPoints = ["web"]
     middlewares = ["redirect-https"]
     service     = "noop@internal"
