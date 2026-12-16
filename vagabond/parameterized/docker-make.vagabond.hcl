@@ -16,7 +16,9 @@
 
 job "docker-make" {
   parameterized {
-    meta_required = ["repo", "commit", "targets"]
+    meta "repo" {}
+    meta "commit" {}
+    meta "targets" {}
   }
 
   # --- MicroVMs only: a container would share the node's kernel ---

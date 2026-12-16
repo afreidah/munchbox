@@ -17,7 +17,9 @@
 
 job "go-make" {
   parameterized {
-    meta_required = ["repo", "commit", "targets"]
+    meta "repo" {}
+    meta "commit" {}
+    meta "targets" {}
   }
 
   routing {
