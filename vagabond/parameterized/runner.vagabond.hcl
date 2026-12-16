@@ -17,8 +17,10 @@
 
 job "runner" {
   parameterized {
-    meta_required = ["repo_url", "runner_token", "labels"]
-    meta_optional = ["runner_image"]
+    meta "repo_url" {}
+    meta "runner_token" { secret = true }
+    meta "labels" {}
+    meta "runner_image" { optional = true }
   }
 
   # --- Default image; on GHCR, since Cloud Run takes only official Docker Hub images ---

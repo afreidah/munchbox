@@ -16,8 +16,10 @@
 
 job "github-runner" {
   parameterized {
-    meta_required = ["repo_url", "runner_token", "labels"]
-    meta_optional = ["runner_image"]
+    meta "repo_url" {}
+    meta "runner_token" { secret = true }
+    meta "labels" {}
+    meta "runner_image" { optional = true }
   }
 
   # --- The image when a scaler profile names none ---
