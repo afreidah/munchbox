@@ -60,7 +60,7 @@ locals {
     "afreidah/g3"                       = { mode = "app", maxConcurrent = 1 }
     "afreidah/cloudflare-log-collector" = { mode = "app", maxConcurrent = 1 }
     "afreidah/oracle-watchdog"          = { mode = "app", maxConcurrent = 1 }
-    "afreidah/personal-site"            = { mode = "app", maxConcurrent = 1 }
+    "afreidah/personal-site"            = { mode = "app", backend = "vagabond", maxConcurrent = 1 }
     # --- free-provider runners at 4 and 8 GB; the rest on github-runner ---
     "afreidah/vagabond" = {
       mode          = "app"

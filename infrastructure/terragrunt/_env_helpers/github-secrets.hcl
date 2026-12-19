@@ -53,6 +53,21 @@ locals {
         secret_name = "RELEASE_DISPATCH_TOKEN"
       }
     }
+
+    # --- personal-site's release: the docker-make dispatch ---
+    "personal-site" = {
+      "vagabond-token" = {
+        vault_path  = "vagabond/tokens"
+        vault_field = "ci"
+        secret_name = "VAGABOND_TOKEN"
+      }
+      "vagabond-ca" = {
+        vault_mount = "pki_vagabond"
+        vault_path  = "cert/ca"
+        vault_field = "certificate"
+        secret_name = "VAGABOND_CA_PEM"
+      }
+    }
   }
 }
 
