@@ -122,7 +122,6 @@ locals {
     "cloudflare-log-collector",
     "g3",
     "flight-fetcher",
-    "personal-site",
   ]
 
   forgejo_image_config = {
