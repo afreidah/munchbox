@@ -12,6 +12,10 @@
 # pki_vagabond signs nothing else. Prometheus scrapes plain-HTTP metrics on
 # 4749, and traces go to Tempo.
 #
+# Two servers share the database and join each other on 4752 over mutual TLS
+# with pki_vagabond_peers certs, so either takes work and runs it on any agent.
+# An agent whose server stops reconnects to the other through Consul.
+#
 # The service proxy on 4751 answers <job>.<namespace>.svc.munchbox.cc for
 # request-driven services. Traefik routes it from the LAN only and ends TLS
 # with the wildcard, which carries *.default.svc.munchbox.cc for it.
@@ -21,7 +25,7 @@
 # the server's signing keys from /.well-known/jwks.json on 4747.
 #
 # The job name is what grants secret/vagabond/*, through nomad-workload-self,
-# and its vagabond role adds issuing the server's cert.
+# and its vagabond role adds issuing the server's and peer certs.
 # -------------------------------------------------------------------------------
 
 # --- Set by make run from Consul KV deploy/versions/ ---
@@ -39,7 +43,7 @@ job "vagabond" {
   # Update Strategy
   # ---------------------------------------------------------------------------
 
-  # --- No canary: migrations take no lock, so two servers must not start at once ---
+  # --- One server at a time, so the other keeps taking work ---
   update {
     max_parallel      = 1
     canary            = 0
@@ -55,9 +59,15 @@ job "vagabond" {
   # ---------------------------------------------------------------------------
 
   group "vagabond" {
-    count = 1
+    count = 2
 
-    # --- Network: proxy on 4751, as the agents hold 4750 ---
+    # --- A server is named for its node's hostname, so one per node ---
+    constraint {
+      operator = "distinct_hosts"
+      value    = "true"
+    }
+
+    # --- Network: proxy 4751, peers 4752; the agents hold 4750 ---
     network {
       mode = "host"
       port "http" {
@@ -71,6 +81,9 @@ job "vagabond" {
       }
       port "proxy" {
         static = 4751
+      }
+      port "peer" {
+        static = 4752
       }
     }
 
@@ -134,6 +147,19 @@ job "vagabond" {
       }
     }
 
+    # --- Each server joins whatever this name resolves to ---
+    service {
+      name     = "vagabond-peers"
+      port     = "peer"
+      provider = "consul"
+
+      check {
+        type     = "tcp"
+        interval = "10s"
+        timeout  = "2s"
+      }
+    }
+
     # -------------------------------------------------------------------------
     # Task: vagabond
     # -------------------------------------------------------------------------
@@ -155,7 +181,7 @@ job "vagabond" {
       config {
         image              = "registry.munchbox.cc/vagabond:${var.vagabond_version}"
         image_pull_timeout = "10m"
-        ports              = ["http", "agent", "metrics", "proxy"]
+        ports              = ["http", "agent", "metrics", "proxy", "peer"]
         network_mode       = "host"
 
         args = [
@@ -173,6 +199,8 @@ job "vagabond" {
 server {
   bind       = "0.0.0.0:4747"
   agent_bind = "0.0.0.0:4748"
+  peer_bind  = "0.0.0.0:4752"
+  join       = ["vagabond-peers.service.consul:4752"]
 
   # No ca: API callers authenticate with their tokens, not certificates.
   tls {
@@ -184,6 +212,12 @@ server {
     cert = "/secrets/server.pem"
     key  = "/secrets/server-key.pem"
     ca   = "/secrets/ca.pem"
+  }
+
+  peer_tls {
+    cert = "/secrets/peer.pem"
+    key  = "/secrets/peer-key.pem"
+    ca   = "/secrets/peer-ca.pem"
   }
 
   # Plain HTTP: Traefik ends TLS in front of it.
@@ -484,6 +518,42 @@ EOH
         perms       = "0400"
       }
 
+      # --- The peer cert, issued and reloaded the same way ---
+      template {
+        data          = <<EOH
+{{ with secret "pki_vagabond_peers/issue/vagabond-peer" "common_name=vagabond-peers.service.consul" "ttl=2160h" }}{{ .Data.certificate }}{{ end }}
+EOH
+        destination   = "secrets/peer.pem"
+        change_mode   = "signal"
+        change_signal = "SIGHUP"
+        uid           = 10001
+        gid           = 10001
+        perms         = "0400"
+      }
+
+      template {
+        data          = <<EOH
+{{ with secret "pki_vagabond_peers/issue/vagabond-peer" "common_name=vagabond-peers.service.consul" "ttl=2160h" }}{{ .Data.private_key }}{{ end }}
+EOH
+        destination   = "secrets/peer-key.pem"
+        change_mode   = "signal"
+        change_signal = "SIGHUP"
+        uid           = 10001
+        gid           = 10001
+        perms         = "0400"
+      }
+
+      template {
+        data        = <<EOH
+{{ with secret "pki_vagabond_peers/issue/vagabond-peer" "common_name=vagabond-peers.service.consul" "ttl=2160h" }}{{ .Data.issuing_ca }}{{ end }}
+EOH
+        destination = "secrets/peer-ca.pem"
+        change_mode = "restart"
+        uid         = 10001
+        gid         = 10001
+        perms       = "0400"
+      }
+
       # --- The CA Vault's own certificate chains to, for logging tasks in ---
       template {
         data        = <<EOH
@@ -498,9 +568,9 @@ EOH
 
       # --- Resources ---
       resources {
-        cpu        = 200
-        memory     = 128
-        memory_max = 256
+        cpu        = 100
+        memory     = 64
+        memory_max = 192
       }
 
       # --- Termination: the server drains HTTP requests for up to 10s ---
