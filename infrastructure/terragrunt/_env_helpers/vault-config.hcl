@@ -138,11 +138,12 @@ locals {
       extra_paths = { "pki_int/issue/postgres" = ["create", "update", "read"] }
     }
 
-    # --- vagabond and its agents mutually authenticate with certs from their
-    #     own intermediate, each side issuing only its own role. The issue
-    #     response carries the CA, so neither reads cert/ca. ---
+    # --- The issue response carries the CA, so neither reads cert/ca ---
     "vagabond" = {
-      extra_paths = { "pki_vagabond/issue/vagabond-server" = ["create", "update"] }
+      extra_paths = {
+        "pki_vagabond/issue/vagabond-server"     = ["create", "update"]
+        "pki_vagabond_peers/issue/vagabond-peer" = ["create", "update"]
+      }
     }
 
     "vagabond-agent" = {
@@ -184,10 +185,10 @@ inputs = {
   #     identity, so the JWKS is the server's own, over its API TLS ---
   vagabond_jwt_enabled = true
 
-  # --- Intermediate CAs beside pki_int. Vagabond's server trusts every cert
-  #     its CA signs, so its agents get a CA that signs nothing else. ---
+  # --- Vagabond's agents and peers each get a CA signing nothing else ---
   pki_intermediates = {
-    "pki_vagabond" = { common_name = "Munchbox Vagabond Intermediate CA" }
+    "pki_vagabond"       = { common_name = "Munchbox Vagabond Intermediate CA" }
+    "pki_vagabond_peers" = { common_name = "Munchbox Vagabond Peers Intermediate CA" }
   }
 
   # --- PKI Roles ---
@@ -243,6 +244,23 @@ inputs = {
       allow_wildcard_certificates = false
       client_flag                 = true
       server_flag                 = false
+      require_cn                  = true
+      key_bits                    = 2048
+      max_ttl                     = tostring(2160 * 3600)
+      ttl                         = tostring(2160 * 3600)
+    }
+
+    # --- vagabond-peer: each server both answers and dials the others ---
+    "vagabond-peer" = {
+      backend                     = "pki_vagabond_peers"
+      allowed_domains             = ["vagabond-peers.service.consul"]
+      allow_subdomains            = false
+      allow_bare_domains          = true
+      allow_localhost             = false
+      allow_ip_sans               = false
+      allow_wildcard_certificates = false
+      client_flag                 = true
+      server_flag                 = true
       require_cn                  = true
       key_bits                    = 2048
       max_ttl                     = tostring(2160 * 3600)
