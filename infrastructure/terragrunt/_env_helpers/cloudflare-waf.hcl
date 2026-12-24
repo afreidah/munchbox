@@ -65,6 +65,46 @@ locals {
       for name, _ in local.root.locals.edge_backends : "\"${name}-proxy.munchbox.cc\""
     ]))
   }
+
+  # --- junk SEO/backlink/scraper crawlers that ignore robots.txt and add
+  #     nothing. lower() substring match so case and version suffixes do not
+  #     matter. Google and Bing are untouched: they take the sbfm_verified_bots
+  #     allow path. ahrefs/seojuice/seranking/zondex/shap/exasearch are in the
+  #     access logs; the rest are the same families, blocked before they appear. ---
+  junk_bot_uas = [
+    "ahrefsbot", "semrushbot", "seojuice", "serankingbacklinks", "zondexbot",
+    "shapbot", "exasearchbot", "mj12bot", "dotbot", "blexbot", "dataforseobot",
+    "petalbot", "barkrowler", "megaindex",
+  ]
+  junk_bot_rule = {
+    description = "Block junk SEO and scraper crawlers"
+    action      = "block"
+    expression  = join(" or ", [for ua in local.junk_bot_uas : "lower(http.user_agent) contains \"${ua}\""])
+  }
+
+  # --- opportunistic vuln scanners probing for WordPress/PHP, exposed secrets
+  #     and git/ssh dirs. None of these paths exist on the Go/static docs apps,
+  #     so a block is safe. The ".git"-append crawler on the godoc pages is
+  #     caught by ends_with. ---
+  scanner_paths = [
+    "/wp-admin", "/wp-login", "/wp-content", "/wp-includes", "xmlrpc.php",
+    "/.env", "/phpmyadmin", "/.git/", "/.aws", "/.ssh",
+  ]
+  scanner_path_match = "(ends_with(lower(http.request.uri.path), \".git\")) or ${join(" or ", [for p in local.scanner_paths : "lower(http.request.uri.path) contains \"${p}\""])}"
+
+  # --- the scanner-path block must not see S3 object requests: a bucket key can
+  #     legitimately contain /.env or end in .git. Guard the munchbox rule to the
+  #     web surfaces by excluding the S3 API and edge-proxy hosts. ---
+  scanner_path_rule_web = {
+    description = "Block vuln-scanner paths"
+    action      = "block"
+    expression  = local.scanner_path_match
+  }
+  scanner_path_rule_munchbox = {
+    description = "Block vuln-scanner paths"
+    action      = "block"
+    expression  = "(not (http.host eq \"s3.munchbox.cc\") and not ends_with(http.host, \"-proxy.munchbox.cc\")) and (${local.scanner_path_match})"
+  }
 }
 
 inputs = {
@@ -134,6 +174,8 @@ inputs = {
         merge(local.probe_skip, {
           expression = format(local.probe_skip_expression, dependency.passwords.outputs.vault_data["blackbox-exporter-external"].probe_token)
         }),
+        local.junk_bot_rule,
+        local.scanner_path_rule_web,
       ]
     }
     munchbox = {
@@ -143,6 +185,8 @@ inputs = {
           expression = format(local.probe_skip_expression, dependency.passwords.outputs.vault_data["blackbox-exporter-external"].probe_token)
         }),
         local.edge_proxy_skip,
+        local.junk_bot_rule,
+        local.scanner_path_rule_munchbox,
       ]
     }
   }
