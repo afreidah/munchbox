@@ -664,10 +664,17 @@ inputs = {
       policies   = ["image-signing", "cinc-upload", "terragrunt-apply"]
       vault_path = "ci-runner"
       # --- vault_token stores the duration string as-given (unlike pki/ssh roles which store seconds) ---
-      ttl = "8760h"
+      # explicit_max_ttl lifts the token past the auth mount's 768h (32-day) cap;
+      # without it the requested year is clamped to a month and CI auth dies.
+      # Re-mint yearly: the sync to Forgejo runs from cluster/secrets/forgejo.
+      ttl              = "8760h"
+      explicit_max_ttl = "8760h"
       extra_data = {
         addr = "https://vault.munchbox.cc:8200"
       }
+      # --- the ci-token-expiry Vagabond job reads this under its own prefix and
+      #     alerts before the token lapses; it cannot look the token up itself. ---
+      publish_expiry_to = "vagabond-jobs/default/ci-token-expiry/expiry"
     }
   }
 }

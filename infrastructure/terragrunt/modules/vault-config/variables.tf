@@ -277,11 +277,16 @@ variable "workload_vault_roles" {
 variable "service_tokens" {
   description = "Map of service tokens to create and store in KV"
   type = map(object({
-    policies   = list(string)
-    vault_path = string
-    ttl        = optional(string, "8760h")
-    renewable  = optional(bool, true)
-    extra_data = optional(map(string), {})
+    policies         = list(string)
+    vault_path       = string
+    ttl              = optional(string, "8760h")
+    explicit_max_ttl = optional(string)
+    renewable        = optional(bool, true)
+    extra_data       = optional(map(string), {})
+    # --- KV path (under the KV mount) to publish the token's own expiry to, as
+    #     an RFC3339 `expires_at`, for a watcher that cannot look the token up.
+    #     Derived from the issued token's lease, so it tracks a re-mint. ---
+    publish_expiry_to = optional(string)
   }))
   default = {}
 }
