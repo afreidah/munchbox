@@ -66,15 +66,17 @@ locals {
     ]))
   }
 
-  # --- junk SEO/backlink/scraper crawlers that ignore robots.txt and add
-  #     nothing. lower() substring match so case and version suffixes do not
-  #     matter. Google and Bing are untouched: they take the sbfm_verified_bots
-  #     allow path. ahrefs/seojuice/seranking/zondex/shap/exasearch are in the
-  #     access logs; the rest are the same families, blocked before they appear. ---
+  # --- junk SEO/backlink/scraper crawlers and vuln scanners that ignore
+  #     robots.txt and add nothing. lower() substring match so case and version
+  #     suffixes do not matter. Google and Bing are untouched: they take the
+  #     sbfm_verified_bots allow path. ahrefs/seojuice/seranking/zondex/shap/
+  #     exasearch and the l9scan/leakix scanner are in the access logs; the rest
+  #     are the same families, blocked before they appear. l9scan probes dozens
+  #     of paths, so blocking it by UA beats listing each path below. ---
   junk_bot_uas = [
     "ahrefsbot", "semrushbot", "seojuice", "serankingbacklinks", "zondexbot",
     "shapbot", "exasearchbot", "mj12bot", "dotbot", "blexbot", "dataforseobot",
-    "petalbot", "barkrowler", "megaindex",
+    "petalbot", "barkrowler", "megaindex", "l9scan", "leakix",
   ]
   junk_bot_rule = {
     description = "Block junk SEO and scraper crawlers"
