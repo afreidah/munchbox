@@ -30,8 +30,7 @@ job "ci-token-expiry" {
 
     vault {}
 
-    # --- expiry published by cluster/vault-config under this job's own prefix,
-    #     the one path the default vagabond-workloads role may read ---
+    # --- vault-config publishes the expiry under this job's prefix ---
     template {
       env  = true
       data = "{{ with secret \"secret/data/vagabond-jobs/default/ci-token-expiry/expiry\" }}EXPIRES_AT={{ .Data.data.expires_at }}{{ end }}"

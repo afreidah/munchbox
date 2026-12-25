@@ -822,3 +822,77 @@ run "minimal_configuration" {
     error_message = "No nomad_workloads policy with minimal config"
   }
 }
+
+# -------------------------------------------------------------------------
+# Service tokens: one token and one KV secret per entry
+# -------------------------------------------------------------------------
+
+run "service_tokens_stored" {
+  command = plan
+
+  variables {
+    service_tokens = {
+      "ci-runner" = {
+        policies         = ["ci-runner"]
+        vault_path       = "ci-runner"
+        explicit_max_ttl = "8760h"
+      }
+      "deploy" = {
+        policies   = ["deploy"]
+        vault_path = "deploy"
+      }
+    }
+  }
+
+  # --- one token per entry ---
+  assert {
+    condition     = length(vault_token.service) == 2
+    error_message = "two service_tokens -> two tokens"
+  }
+
+  # --- explicit_max_ttl reaches the token, null when unset ---
+  assert {
+    condition     = vault_token.service["ci-runner"].explicit_max_ttl == "8760h" && vault_token.service["deploy"].explicit_max_ttl == null
+    error_message = "explicit_max_ttl should pass through, and stay unset when omitted"
+  }
+
+  # --- each token stored at its own vault_path ---
+  assert {
+    condition     = vault_kv_secret_v2.service_token["deploy"].name == "deploy"
+    error_message = "the deploy token should be stored at secret/deploy"
+  }
+}
+
+# -------------------------------------------------------------------------
+# Expiry is published only for a token that sets publish_expiry_to
+# -------------------------------------------------------------------------
+
+run "service_token_expiry_published" {
+  command = plan
+
+  variables {
+    service_tokens = {
+      "ci-runner" = {
+        policies          = ["ci-runner"]
+        vault_path        = "ci-runner"
+        publish_expiry_to = "vagabond-jobs/default/ci-token-expiry/expiry"
+      }
+      "deploy" = {
+        policies   = ["deploy"]
+        vault_path = "deploy"
+      }
+    }
+  }
+
+  # --- one expiry secret, for the entry that asks ---
+  assert {
+    condition     = length(vault_kv_secret_v2.token_expiry) == 1
+    error_message = "one entry sets publish_expiry_to -> one expiry secret"
+  }
+
+  # --- written at the path the entry names ---
+  assert {
+    condition     = vault_kv_secret_v2.token_expiry["ci-runner"].name == "vagabond-jobs/default/ci-token-expiry/expiry"
+    error_message = "the expiry should be written at publish_expiry_to"
+  }
+}
