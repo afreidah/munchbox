@@ -277,11 +277,14 @@ variable "workload_vault_roles" {
 variable "service_tokens" {
   description = "Map of service tokens to create and store in KV"
   type = map(object({
-    policies   = list(string)
-    vault_path = string
-    ttl        = optional(string, "8760h")
-    renewable  = optional(bool, true)
-    extra_data = optional(map(string), {})
+    policies         = list(string)
+    vault_path       = string
+    ttl              = optional(string, "8760h")
+    explicit_max_ttl = optional(string)
+    renewable        = optional(bool, true)
+    extra_data       = optional(map(string), {})
+    # --- KV path to also write the token's expires_at to ---
+    publish_expiry_to = optional(string)
   }))
   default = {}
 }

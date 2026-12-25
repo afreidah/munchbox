@@ -665,9 +665,13 @@ inputs = {
       vault_path = "ci-runner"
       # --- vault_token stores the duration string as-given (unlike pki/ssh roles which store seconds) ---
       ttl = "8760h"
+      # --- without it the mount's 768h cap clamps the year to a month ---
+      explicit_max_ttl = "8760h"
       extra_data = {
         addr = "https://vault.munchbox.cc:8200"
       }
+      # --- read by the ci-token-expiry Vagabond job ---
+      publish_expiry_to = "vagabond-jobs/default/ci-token-expiry/expiry"
     }
   }
 }
