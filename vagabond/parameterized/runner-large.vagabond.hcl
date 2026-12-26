@@ -24,7 +24,7 @@ job "runner-large" {
 
   # --- Default image; on GHCR, since Cloud Run takes only official Docker Hub images ---
   meta {
-    runner_image = "ghcr.io/myoung34/docker-github-actions-runner:2.337.0-ubuntu-jammy"
+    runner_image = "ghcr.io/myoung34/docker-github-actions-runner:2.339.1-ubuntu-jammy"
   }
 
   # --- Free allowances first, then homelab, by the providers' tiers ---
