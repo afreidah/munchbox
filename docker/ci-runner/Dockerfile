@@ -13,7 +13,7 @@
 # Oracle ARM nodes.
 # -------------------------------------------------------------------------------
 
-FROM myoung34/github-runner:2.337.0-ubuntu-jammy
+FROM myoung34/github-runner:2.339.1-ubuntu-jammy
 
 # TARGETARCH is auto-populated by BuildKit/buildx per target platform (amd64|arm64).
 # Do NOT give it a default -- a default overrides the per-platform value and every
