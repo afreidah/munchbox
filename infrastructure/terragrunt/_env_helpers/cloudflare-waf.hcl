@@ -76,7 +76,8 @@ locals {
   junk_bot_uas = [
     "ahrefsbot", "semrushbot", "seojuice", "serankingbacklinks", "zondexbot",
     "shapbot", "exasearchbot", "mj12bot", "dotbot", "blexbot", "dataforseobot",
-    "petalbot", "barkrowler", "megaindex", "l9scan", "leakix",
+    "petalbot", "barkrowler", "megaindex", "l9scan", "leakix", "keenablebot",
+    "infralyte", "crolbot", "backlinksextendedbot", "epochal-search",
   ]
   junk_bot_rule = {
     description = "Block junk SEO and scraper crawlers"
