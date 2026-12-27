@@ -54,7 +54,7 @@ locals {
   #     Object literal (not tomap) so the app/vault entries keep their own
   #     shapes through jsonencode. ---
   runner_scaler_config = merge({
-    "afreidah/munchbox"                 = { mode = "app", maxConcurrent = 3 }
+    "afreidah/munchbox"                 = { mode = "app", backend = "vagabond", maxConcurrent = 3 }
     "afreidah/nomad-temporal-jobs"      = { mode = "app", maxConcurrent = 3 }
     "afreidah/s3-orchestrator"          = { mode = "app", backend = "vagabond", maxConcurrent = 1 }
     "afreidah/g3"                       = { mode = "app", maxConcurrent = 1 }
