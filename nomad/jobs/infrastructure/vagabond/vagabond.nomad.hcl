@@ -259,12 +259,11 @@ token "runner-scaler" {
 }
 
 # Tier 1: the clouds' free quota goes first, and the homelab takes what it can't.
-# It takes Vault secrets for CI jobs that need them; scans never run here.
+# CI jobs that read secrets pin it in providers; scans never run here.
 # Packed, so a runner fills an Oracle node's slot before nomad-client-04's.
 provider "homelab" {
-  type  = "containerd"
-  tier  = 1
-  vault = true
+  type = "containerd"
+  tier = 1
 
   config {
     placement = "pack"
@@ -273,9 +272,8 @@ provider "homelab" {
 
 # The same agents' Firecracker microVMs, for jobs that name it in providers.
 provider "homelab-vm" {
-  type  = "firecracker"
-  tier  = 1
-  vault = true
+  type = "firecracker"
+  tier = 1
 
   config {
     pool = "homelab"
@@ -289,11 +287,9 @@ store {
 {{ end }}
 
 {{ with secret "secret/data/vagabond/cloud-run" }}
-# Takes Vault secrets: the outside-in scans run here. A run's values sit in its
-# Job until release deletes it.
+# Outside-in scans run here; a run's secrets sit in its Job until release.
 provider "gcp-cloud-run" {
-  type  = "cloud-run"
-  vault = true
+  type = "cloud-run"
 
   config {
     project                 = "{{ .Data.data.project }}"
@@ -343,11 +339,9 @@ provider "gcp-cloud-build" {
 {{ end }}
 
 {{ with secret "secret/data/vagabond/code-engine" }}
-# Takes Vault secrets: the outside-in scans run here too. A run's values sit in
-# its job run until release deletes it.
+# Scans run here too; a run's secrets sit in its job run until release.
 provider "ibm-code-engine" {
-  type  = "code-engine"
-  vault = true
+  type = "code-engine"
 
   config {
     region     = "{{ .Data.data.region }}"
