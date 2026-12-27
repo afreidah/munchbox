@@ -214,9 +214,9 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Nomad jobs: fmt + pack render (offline) + server-side `nomad job validate`.
-  # Runs on a self-hosted runner dispatched on demand by the runnerscaler
-  # autoscaler -- nomad + nomad-pack are baked into the ci-runner image, so there
-  # is no install step. The runner carries a scoped NOMAD_TOKEN (submit-job) so
+  # Runs on a self-hosted runner the runnerscaler dispatches on demand as the
+  # github-runner Vagabond job -- nomad + nomad-pack are baked into the ci-runner
+  # image it runs, so there is no install step. The runner carries a scoped NOMAD_TOKEN (submit-job) so
   # validate hits the live server; because that token is in the runner env, this
   # job is fork-gated (fork PRs skip it rather than get the token).
   # ---------------------------------------------------------------------------
@@ -260,7 +260,7 @@ jobs:
       - name: nomad job validate (server-side)
         working-directory: nomad
         # NOMAD_ADDR / NOMAD_TOKEN / NOMAD_CACERT and CONSUL_HTTP_ADDR /
-        # CONSUL_HTTP_TOKEN come from the ci-runner job env.
+        # CONSUL_HTTP_TOKEN come from the github-runner Vagabond job's env.
         run: |
           set -uo pipefail
           fail=0
@@ -364,9 +364,9 @@ jobs:
   # Terragrunt leaves: HCL formatting gate on the self-hosted runner (terraform +
   # terragrunt are baked into the ci-runner image, so no install step). Like the
   # nomad job, the runner carries NOMAD_TOKEN in its env, so this job is
-  # fork-gated. terragrunt validate (config-level, backend disabled -- no cluster
-  # secrets) is the next check to add here; a full plan is intentionally NOT
-  # wired (it would need the whole provider secret set on a PR-code runner).
+  # fork-gated. terragrunt validate runs too (config-level, backend disabled --
+  # no cluster secrets); a full plan is intentionally NOT wired (it would need
+  # the whole provider secret set on a PR-code runner).
   # ---------------------------------------------------------------------------
   terragrunt:
     needs: changes
