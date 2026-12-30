@@ -65,7 +65,7 @@ job "runner" {
       internet = true
     }
 
-    # --- Sized like go-make: whole vCPUs for Cloud Run, Code Engine's 4G at 2 vCPU ---
+    # --- Whole vCPUs for Cloud Run, Code Engine's 4G at 2 vCPU ---
     resources {
       cpu    = 2000
       memory = 3814

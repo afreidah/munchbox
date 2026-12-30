@@ -41,44 +41,54 @@ job "github-runner" {
 
     vault {}
 
+    # --- Tokens from terragrunt nomad-acls and consul-acls, masked in output ---
+    secret "nomad" {
+      provider = "vault"
+      path     = "secret/vagabond-jobs/default/github-runner/nomad"
+
+      config {
+        engine = "kv_v2"
+      }
+    }
+
+    secret "consul" {
+      provider = "vault"
+      path     = "secret/vagabond-jobs/default/github-runner/consul"
+
+      config {
+        engine = "kv_v2"
+      }
+    }
+
     config {
       image = "${meta.runner_image}"
     }
 
+    # --- One job, then gone; Nomad's API and Consul's servers on the LAN ---
     env {
-      # --- One job, then gone; the image suffixes the name ---
       RUNNER_SCOPE        = "repo"
       REPO_URL            = "${meta.repo_url}"
       RUNNER_TOKEN        = "${meta.runner_token}"
       LABELS              = "${meta.labels}"
-      RUNNER_NAME_PREFIX  = "vagabond"
+      RUNNER_NAME_PREFIX  = "vagabond" # the image suffixes the name
       EPHEMERAL           = "true"
       DISABLE_AUTO_UPDATE = "true"
       RUN_AS_ROOT         = "false"
       RUNNER_WORKDIR      = "/tmp/runner-work"
 
-      # --- Nomad API; token and CA from the templates ---
       NOMAD_ADDR            = "https://192.168.68.61:4646"
       NOMAD_TLS_SERVER_NAME = "server.global.nomad"
       NOMAD_CACERT          = "/secrets/munchbox-ca.pem"
+      NOMAD_TOKEN           = "${secret.nomad.nomad_token}"
 
-      # --- Consul's servers; 127.0.0.1 is the container itself ---
-      CONSUL_HTTP_ADDR = "http://consul.service.consul:8500"
+      CONSUL_HTTP_ADDR  = "http://consul.service.consul:8500" # 127.0.0.1 is the container itself
+      CONSUL_HTTP_TOKEN = "${secret.consul.token}"
     }
 
     # --- pki_int signs Nomad's server certificate ---
     template {
       destination = "secrets/munchbox-ca.pem"
       data        = "{{ with secret \"pki_int/cert/ca\" }}{{ .Data.certificate }}{{ end }}"
-    }
-
-    # --- Tokens from terragrunt nomad-acls and consul-acls ---
-    template {
-      env  = true
-      data = <<-EOT
-        {{ with secret "secret/data/vagabond-jobs/default/github-runner/nomad" }}NOMAD_TOKEN={{ .Data.data.nomad_token }}{{ end }}
-        {{ with secret "secret/data/vagabond-jobs/default/github-runner/consul" }}CONSUL_HTTP_TOKEN={{ .Data.data.token }}{{ end }}
-      EOT
     }
 
     # --- GitHub over the internet, Nomad and Consul on the LAN ---

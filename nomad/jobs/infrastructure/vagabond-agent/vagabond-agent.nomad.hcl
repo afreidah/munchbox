@@ -51,7 +51,7 @@ job "vagabond-agent" {
   update {
     max_parallel      = 1
     canary            = 0
-    health_check      = "task_states"
+    health_check      = "checks"
     min_healthy_time  = "30s"
     healthy_deadline  = "5m"
     progress_deadline = "10m"
@@ -105,12 +105,24 @@ job "vagabond-agent" {
         unlimited      = false
       }
 
-      # --- Only for Prometheus to find ---
+      # --- /v1/health is 503 while an executor is unreachable; 3 in a row restart it ---
       service {
         name     = "vagabond-agent"
         port     = "metrics"
         provider = "consul"
         tags     = ["metrics"]
+
+        check {
+          type     = "http"
+          path     = "/v1/health"
+          interval = "30s"
+          timeout  = "10s"
+
+          check_restart {
+            limit = 3
+            grace = "2m"
+          }
+        }
       }
 
       # -----------------------------------------------------------------------
