@@ -101,7 +101,7 @@ locals {
   }
 
   # --- Secrets one repository gets on top of its set, keyed by repository.
-  #     The repositories whose workflows dispatch go-make to Vagabond, and
+  #     The repositories whose workflows dispatch to Vagabond, and
   #     munchbox, whose deploy registers its Vagabond jobs, use the ci token,
   #     which writes the default namespace only, and verify the API's
   #     certificate against pki_vagabond's CA, which Vault serves to anyone. ---

@@ -3,7 +3,7 @@
 #
 # Project: Munchbox / Author: Alex Freidah
 #
-# Dispatches stateless CI jobs to Cloud Run, Cloud Build and Code Engine first
+# Dispatches stateless jobs to Cloud Run, Cloud Build and Code Engine first
 # and the homelab agent pool after them, in containers or Firecracker microVMs,
 # and function tasks to OCI Functions. State lives in Postgres. The API takes
 # only the tokens in secret/vagabond/tokens and secret/vagabond/runner-scaler,
@@ -234,13 +234,12 @@ server {
   }
 }
 
-# The operator's token, exported by munchbox-env.sh.
+# API tokens, each read from its file under /secrets.
 token "admin" {
   credentials { file = "/secrets/token-admin" }
   management = true
 }
 
-# Forgejo CI: vagabond and s3-orchestrator dispatch go-make, munchbox registers jobs.
 token "ci" {
   credentials { file = "/secrets/token-ci" }
 
@@ -249,7 +248,6 @@ token "ci" {
   }
 }
 
-# The runner scaler, which dispatches github-runner and lists and cancels its runs.
 token "runner-scaler" {
   credentials { file = "/secrets/token-runner-scaler" }
 
@@ -259,8 +257,7 @@ token "runner-scaler" {
 }
 
 # Tier 1: the clouds' free quota goes first, and the homelab takes what it can't.
-# CI jobs that read secrets pin it in providers; scans never run here.
-# Packed, so a runner fills an Oracle node's slot before nomad-client-04's.
+# Packed, so a workload fills an Oracle node's slot before nomad-client-04's.
 provider "homelab" {
   type = "containerd"
   tier = 1
@@ -287,7 +284,7 @@ store {
 {{ end }}
 
 {{ with secret "secret/data/vagabond/cloud-run" }}
-# Outside-in scans run here; a run's secrets sit in its Job until release.
+# A run's secrets sit in its Job until release.
 provider "gcp-cloud-run" {
   type = "cloud-run"
 
@@ -339,7 +336,7 @@ provider "gcp-cloud-build" {
 {{ end }}
 
 {{ with secret "secret/data/vagabond/code-engine" }}
-# Scans run here too; a run's secrets sit in its job run until release.
+# A run's secrets sit in its job run until release.
 provider "ibm-code-engine" {
   type = "code-engine"
 
