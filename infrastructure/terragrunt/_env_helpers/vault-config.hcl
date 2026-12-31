@@ -13,6 +13,8 @@ terraform {
 }
 
 locals {
+  root = read_terragrunt_config(find_in_parent_folders("root.hcl"))
+
   # --- the KV paths munchbox-env.sh reads, which the post-merge terragrunt
   #     apply sources for its provider credentials. Keep in step with that
   #     file: a path it reads and this list omits fails the run with an empty
@@ -44,13 +46,10 @@ locals {
   #     never touches: postgres-database reads secret/<leaf> for an existing
   #     credential, vaultwarden-secrets reads the items it syncs. A path the
   #     policy omits reads back as "no secret found", not a permission error. ---
-  module_read_secrets = [
+  module_read_secrets = sort(concat(local.edge_proxy_secrets, [
     "aptly",
     "consul/release-publisher-token",
     "deluge",
-    "edge-proxy/b2",
-    "edge-proxy/ibm",
-    "edge-proxy/oci",
     "flight-fetcher",
     "forgejo/scaler",
     "g3",
@@ -65,7 +64,10 @@ locals {
     "vagabond/postgres",
     "vagabond/tokens",
     "vaultwarden",
-  ]
+  ]))
+
+  # --- the keypairs access-keys mints, one per edge backend ---
+  edge_proxy_secrets = [for name, _ in local.root.locals.edge_backends : "edge-proxy/${name}"]
 
   # --- where the s3-orchestrator leaf writes the keypairs it mints. Matches
   #     that module's vault_prefix; the two have to agree or the apply writes
@@ -93,6 +95,19 @@ locals {
     issued_by                   = ["cert-manager"]
   }
 
+  # --- shared base for Vagabond's roles: the exact names listed and nothing
+  #     else, each role adding its mount, names and client/server auth ---
+  vagabond_role_base = {
+    allow_subdomains            = false
+    allow_bare_domains          = true
+    allow_localhost             = false
+    allow_ip_sans               = false
+    allow_wildcard_certificates = false
+    require_cn                  = true
+    key_bits                    = 2048
+    max_ttl                     = tostring(2160 * 3600)
+    ttl                         = tostring(2160 * 3600)
+  }
 
   # --- Per-job grants: everything a job reads outside its own
   #     secret/data/<job id> prefix. Each entry becomes a <job>-secrets policy
@@ -154,13 +169,95 @@ locals {
     #     reaches an alliance backend through that backend's Cloudflare worker;
     #     the backend's own credentials stay at the edge. ---
     "s3-orchestrator" = {
+      secrets = concat(local.edge_proxy_secrets, ["redis-shared"])
+    }
+
+    # --- cleanup-worker: the one workload that signs itself an SSH client cert,
+    #     which it uses to reach nodes and prune their on-disk artifacts. That
+    #     grant carries root and ubuntu as principals. Also reads the Postgres
+    #     superuser for the database side of the same cleanup. ---
+    "cleanup-worker" = {
+      secrets = ["backup-worker", "postgres-shared/root", "ssh/backup-worker"]
+      extra_paths = {
+        "ssh-client-signer/sign/client-service" = ["create", "update"]
+        "ssh-client-signer/config/ca"           = ["read"]
+        "ssh-host-signer/config/ca"             = ["read"]
+      }
+    }
+
+    # --- media-import-worker: reads these three through its own Vault client
+    #     at runtime rather than a template, so nothing in the job spec shows
+    #     the dependency. deluge and jellyfin belong to those jobs; media-import
+    #     is its own but sits outside its job-id prefix. ---
+    "media-import-worker" = { secrets = ["deluge", "jellyfin", "media-import"] }
+
+    # --- cert-acquirer-worker: the Temporal worker that issues the wildcard.
+    #     Reads the Cloudflare token for the DNS-01 challenge; writes the
+    #     published cert, the pre-publish staging copy, and the persisted ACME
+    #     account. ---
+    "cert-acquirer-worker" = {
+      secrets = ["cloudflare-wandns"]
+      extra_paths = {
+        "secret/data/traefik/acme-account"     = ["create", "update", "read"]
+        "secret/data/traefik/wildcard"         = ["create", "update", "read"]
+        "secret/data/traefik/wildcard-staging" = ["create", "update", "read"]
+      }
+    }
+
+    # --- github-token-renewer: the GitHub App private key mints per-repo
+    #     installation tokens, and the SonarCloud master token mints a per-repo
+    #     analysis token. ---
+    "github-token-renewer" = { secrets = ["github/token-renewer-app", "sonarcloud/token"] }
+
+    # --- ci-runner-scaler: one credential per place it dispatches from or to.
+    #     The token-renewer GitHub App, whose installation must also grant
+    #     Administration + Actions (set on github.com, not here); the moat PATs,
+    #     for a repo the App can't reach; one Forgejo API token, which both
+    #     reads the queue and mints registrations; and Vagabond's API token. ---
+    "ci-runner-scaler" = {
       secrets = [
-        "edge-proxy/b2", "edge-proxy/ibm", "edge-proxy/oci",
-        "redis-shared",
+        "forgejo/scaler", "github/moat-poll", "github/moat-runner",
+        "github/token-renewer-app", "vagabond/runner-scaler",
       ]
     }
+
+    # --- ci-runner: the scoped Nomad token and the Consul token that reads
+    #     deploy/versions/, to run `nomad job validate`/`plan` ---
+    "ci-runner" = { secrets = ["ci-runner-nomad", "consul/deploy-versions-reader-token"] }
   }
 
+  # --- hand-written or module policies a job's role carries beyond its own ---
+  workload_extra_policies = {
+    "s3-orchestrator" = ["s3-orchestrator-transit"]
+  }
+
+  # --- Jobs whose running allocs hold tokens naming a policy called <job>, not
+  #     <job>-secrets. Vault checks policy contents per request, so that policy
+  #     has to exist until every one of these allocs has been replaced; both
+  #     carry the same grants. A job leaves this list once it is redeployed. ---
+  bare_name_policy_jobs = [
+    "cert-acquirer-worker",
+    "ci-runner",
+    "ci-runner-scaler",
+    "cleanup-worker",
+    "github-token-renewer",
+    "media-import-worker",
+  ]
+
+  bare_name_policies = {
+    for job in local.bare_name_policy_jobs : job => {
+      policy = join("\n\n", concat(
+        [
+          for secret in local.workload_extra_secrets[job].secrets :
+          "path \"secret/data/${secret}\" {\n  capabilities = [\"read\"]\n}"
+        ],
+        [
+          for path, caps in try(local.workload_extra_secrets[job].extra_paths, {}) :
+          "path \"${path}\" {\n  capabilities = ${jsonencode(caps)}\n}"
+        ],
+      ))
+    }
+  }
 }
 
 inputs = {
@@ -176,10 +273,10 @@ inputs = {
 
   # --- Consul secrets engine ---
   consul_bootstrap_token = get_env("CONSUL_HTTP_TOKEN", "")
-  consul_address         = "http://192.168.68.61:8500"
+  consul_address         = "http://${local.root.locals.nodes.stabler}:8500"
 
   # --- JWT auth for Nomad workload identity ---
-  nomad_jwks_url = "https://192.168.68.61:4646/.well-known/jwks.json"
+  nomad_jwks_url = "https://${local.root.locals.nodes.stabler}:4646/.well-known/jwks.json"
 
   # --- JWT auth for Vagabond workload identity: its server signs each task's
   #     identity, so the JWKS is the server's own, over its API TLS ---
@@ -217,55 +314,28 @@ inputs = {
 
     # --- vagabond-server: the server's name only, for its API and agent
     #     listener, server auth only ---
-    "vagabond-server" = {
-      backend                     = "pki_vagabond"
-      allowed_domains             = ["vagabond.service.consul"]
-      allow_subdomains            = false
-      allow_bare_domains          = true
-      allow_localhost             = false
-      allow_ip_sans               = false
-      allow_wildcard_certificates = false
-      client_flag                 = false
-      server_flag                 = true
-      require_cn                  = true
-      key_bits                    = 2048
-      max_ttl                     = tostring(2160 * 3600)
-      ttl                         = tostring(2160 * 3600)
-    }
+    "vagabond-server" = merge(local.vagabond_role_base, {
+      backend         = "pki_vagabond"
+      allowed_domains = ["vagabond.service.consul"]
+      client_flag     = false
+      server_flag     = true
+    })
 
     # --- vagabond-agent: only the nodes named here can join a pool ---
-    "vagabond-agent" = {
-      backend                     = "pki_vagabond"
-      allowed_domains             = ["nomad-client-04", "oraclearm1", "oraclearm2"]
-      allow_subdomains            = false
-      allow_bare_domains          = true
-      allow_localhost             = false
-      allow_ip_sans               = false
-      allow_wildcard_certificates = false
-      client_flag                 = true
-      server_flag                 = false
-      require_cn                  = true
-      key_bits                    = 2048
-      max_ttl                     = tostring(2160 * 3600)
-      ttl                         = tostring(2160 * 3600)
-    }
+    "vagabond-agent" = merge(local.vagabond_role_base, {
+      backend         = "pki_vagabond"
+      allowed_domains = ["nomad-client-04", "oraclearm1", "oraclearm2"]
+      client_flag     = true
+      server_flag     = false
+    })
 
     # --- vagabond-peer: each server both answers and dials the others ---
-    "vagabond-peer" = {
-      backend                     = "pki_vagabond_peers"
-      allowed_domains             = ["vagabond-peers.service.consul"]
-      allow_subdomains            = false
-      allow_bare_domains          = true
-      allow_localhost             = false
-      allow_ip_sans               = false
-      allow_wildcard_certificates = false
-      client_flag                 = true
-      server_flag                 = true
-      require_cn                  = true
-      key_bits                    = 2048
-      max_ttl                     = tostring(2160 * 3600)
-      ttl                         = tostring(2160 * 3600)
-    }
+    "vagabond-peer" = merge(local.vagabond_role_base, {
+      backend         = "pki_vagabond_peers"
+      allowed_domains = ["vagabond-peers.service.consul"]
+      client_flag     = true
+      server_flag     = true
+    })
 
     # --- consul/nomad mTLS roles (adopted from the live unmanaged Vault roles) ---
     "consul-server" = local.cert_role_base
@@ -273,30 +343,18 @@ inputs = {
     "nomad-server"  = local.cert_role_base
     "nomad-client"  = local.cert_role_base
 
-    # --- vault-server: explicit allowed_domains, subdomains/bare/glob on, hostnames off, 1yr default ttl ---
-    "vault-server" = {
-      allowed_domains             = ["munchbox.cc", "munchbox", "vault.service.consul", "stabler", "goren", "debian", "nomad-server-03", "localhost"]
-      allow_any_name              = true
-      allow_subdomains            = true
-      allow_bare_domains          = true
-      allow_glob_domains          = true
-      allow_localhost             = true
-      allow_ip_sans               = true
-      allow_wildcard_certificates = true
-      enforce_hostnames           = false
-      client_flag                 = true
-      server_flag                 = true
-      require_cn                  = true
-      key_type                    = "rsa"
-      key_bits                    = 2048
-      ttl                         = "0"
-      max_ttl                     = tostring(8760 * 3600)
-      issued_by                   = ["cert-manager"]
-    }
+    # --- vault-server: explicit allowed_domains, subdomains/bare/glob on, hostnames off ---
+    "vault-server" = merge(local.cert_role_base, {
+      allowed_domains    = ["munchbox.cc", "munchbox", "vault.service.consul", "stabler", "goren", "debian", "nomad-server-03", "localhost"]
+      allow_subdomains   = true
+      allow_bare_domains = true
+      allow_glob_domains = true
+      enforce_hostnames  = false
+    })
   }
 
   # --- Vault Policies ---
-  vault_policies = {
+  vault_policies = merge(local.bare_name_policies, {
     "consul-token-read" = {
       policy = <<-EOT
         path "secret/data/consul/*" {
@@ -341,138 +399,6 @@ inputs = {
           capabilities = ["create", "update"]
         }
         path "ssh-host-signer/config/ca" {
-          capabilities = ["read"]
-        }
-      EOT
-    }
-
-    # --- cleanup-worker: the one workload that signs itself an SSH client cert,
-    #     which it uses to reach nodes and prune their on-disk artifacts. That
-    #     grant carries root and ubuntu as principals, so it lives here rather
-    #     than in nomad-workloads where every job would hold it. Also reads the
-    #     Postgres superuser for the database side of the same cleanup. ---
-    "cleanup-worker" = {
-      policy = <<-EOT
-        path "ssh-client-signer/sign/client-service" {
-          capabilities = ["create", "update"]
-        }
-        path "ssh-client-signer/config/ca" {
-          capabilities = ["read"]
-        }
-        path "ssh-host-signer/config/ca" {
-          capabilities = ["read"]
-        }
-        path "secret/data/ssh/backup-worker" {
-          capabilities = ["read"]
-        }
-        path "secret/data/backup-worker" {
-          capabilities = ["read"]
-        }
-        path "secret/data/postgres-shared/root" {
-          capabilities = ["read"]
-        }
-      EOT
-    }
-
-    # --- media-import-worker: reads these three through its own Vault client
-    #     at runtime rather than a template, so nothing in the job spec shows
-    #     the dependency. deluge and jellyfin belong to those jobs; media-import
-    #     is its own but sits outside its job-id prefix. ---
-    "media-import-worker" = {
-      policy = <<-EOT
-        path "secret/data/media-import" {
-          capabilities = ["read"]
-        }
-        path "secret/data/deluge" {
-          capabilities = ["read"]
-        }
-        path "secret/data/jellyfin" {
-          capabilities = ["read"]
-        }
-      EOT
-    }
-
-    # --- cert-acquirer-worker: the Temporal worker that issues the wildcard.
-    #     Reads the Cloudflare token for the DNS-01 challenge; writes the
-    #     published cert, the pre-publish staging copy, and the persisted ACME
-    #     account. ---
-    "cert-acquirer-worker" = {
-      policy = <<-EOT
-        path "secret/data/cloudflare-wandns" {
-          capabilities = ["read"]
-        }
-        path "secret/data/traefik/wildcard" {
-          capabilities = ["create", "update", "read"]
-        }
-        path "secret/data/traefik/wildcard-staging" {
-          capabilities = ["create", "update", "read"]
-        }
-        path "secret/data/traefik/acme-account" {
-          capabilities = ["create", "update", "read"]
-        }
-      EOT
-    }
-
-    # --- github-token-renewer: reads the GitHub App private key to mint
-    #     per-repo installation tokens, and the SonarCloud master token to mint
-    #     a per-repo analysis token. ---
-    "github-token-renewer" = {
-      policy = <<-EOT
-        path "secret/data/github/token-renewer-app" {
-          capabilities = ["read"]
-        }
-        path "secret/data/sonarcloud/token" {
-          capabilities = ["read"]
-        }
-      EOT
-    }
-
-    # --- ci-runner-scaler: reuses the token-renewer GitHub App (mints runner
-    #     registration tokens, lists queued jobs) and reads its scoped Nomad ACL
-    #     token (minted by nomad-acls -> secret/ci-runner-scaler) to dispatch the
-    #     ephemeral ci-runner jobs. The App's installation must also grant
-    #     Administration + Actions on GitHub (set on github.com, not here).
-    #     Vault-mode repos the App can't reach (ev-the-dev/moat) are polled with a
-    #     PAT read here from secret/github/moat-runner -- the same secret the
-    #     static moat runners self-register with; the scaler only reads it.
-    #     forgejo-mode repos are polled and minted with one instance API token at
-    #     secret/forgejo/scaler: Forgejo issues registration tokens against the
-    #     same credential that reads the queue, so there is no second one.
-    #     Runners on the vagabond backend are dispatched with the API token at
-    #     secret/vagabond/runner-scaler. ---
-    "ci-runner-scaler" = {
-      policy = <<-EOT
-        path "secret/data/github/token-renewer-app" {
-          capabilities = ["read"]
-        }
-        path "secret/data/ci-runner-scaler" {
-          capabilities = ["read"]
-        }
-        path "secret/data/github/moat-runner" {
-          capabilities = ["read"]
-        }
-        path "secret/data/github/moat-poll" {
-          capabilities = ["read"]
-        }
-        path "secret/data/forgejo/scaler" {
-          capabilities = ["read"]
-        }
-        path "secret/data/vagabond/runner-scaler" {
-          capabilities = ["read"]
-        }
-      EOT
-    }
-
-    # --- ci-runner: the ephemeral CI runner reads its scoped Nomad ACL token
-    #     (minted by nomad-acls -> secret/ci-runner-nomad) and the Consul token
-    #     that reads deploy/versions/, to run `nomad job validate`/`plan`.
-    #     terragrunt validate needs no secrets. ---
-    "ci-runner" = {
-      policy = <<-EOT
-        path "secret/data/ci-runner-nomad" {
-          capabilities = ["read"]
-        }
-        path "secret/data/consul/deploy-versions-reader-token" {
           capabilities = ["read"]
         }
       EOT
@@ -529,7 +455,7 @@ inputs = {
         }
       EOT
     }
-  }
+  })
 
   workload_extra_secrets = local.workload_extra_secrets
 
@@ -615,48 +541,18 @@ inputs = {
 
   # --- Workload Vault Roles (per-job JWT auth) ---
   #     Generated from workload_extra_secrets: each such job gets a bound role
-  #     carrying nomad-workload-self plus its own <job>-secrets policy. The
-  #     explicit entries below are jobs that additionally need a hand-written
-  #     policy (transit, SSH signing, an API credential set). Every other job
-  #     uses the default nomad-workloads role, which carries only the template.
-  workload_vault_roles = merge(
-    {
-      for job, cfg in local.workload_extra_secrets : job => {
-        policies     = ["nomad-workload-self", "${job}-secrets"]
-        bound_claims = { nomad_job_id = job }
-      }
-    },
-    {
-      "s3-orchestrator" = {
-        policies     = ["nomad-workload-self", "s3-orchestrator-secrets", "s3-orchestrator-transit"]
-        bound_claims = { nomad_job_id = "s3-orchestrator" }
-      }
-      "cleanup-worker" = {
-        policies     = ["nomad-workload-self", "cleanup-worker"]
-        bound_claims = { nomad_job_id = "cleanup-worker" }
-      }
-      "media-import-worker" = {
-        policies     = ["nomad-workload-self", "media-import-worker"]
-        bound_claims = { nomad_job_id = "media-import-worker" }
-      }
-      "cert-acquirer-worker" = {
-        policies     = ["nomad-workload-self", "cert-acquirer-worker"]
-        bound_claims = { nomad_job_id = "cert-acquirer-worker" }
-      }
-      "github-token-renewer" = {
-        policies     = ["nomad-workload-self", "github-token-renewer"]
-        bound_claims = { nomad_job_id = "github-token-renewer" }
-      }
-      "ci-runner-scaler" = {
-        policies     = ["nomad-workload-self", "ci-runner-scaler"]
-        bound_claims = { nomad_job_id = "ci-runner-scaler" }
-      }
-      "ci-runner" = {
-        policies     = ["nomad-workload-self", "ci-runner"]
-        bound_claims = { nomad_job_id = "ci-runner" }
-      }
+  #     carrying nomad-workload-self, its own <job>-secrets policy and any
+  #     workload_extra_policies. Every other job uses the default
+  #     nomad-workloads role, which carries only the template.
+  workload_vault_roles = {
+    for job, _ in local.workload_extra_secrets : job => {
+      policies = concat(
+        ["nomad-workload-self", "${job}-secrets"],
+        try(local.workload_extra_policies[job], []),
+      )
+      bound_claims = { nomad_job_id = job }
     }
-  )
+  }
 
   # --- Service Tokens ---
   service_tokens = {

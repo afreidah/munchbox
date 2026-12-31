@@ -4,7 +4,7 @@
 #
 # One helper for all s3-orchestrator bucket leaves. The leaf dir name is the
 # provider key: it selects the module and its inputs
-# (root.hcl s3_orchestrator_buckets[<provider>]). Native providers use
+# (s3_orchestrator_buckets[<provider>], below). Native providers use
 # object-storage-<provider>; pure S3 endpoints share object-storage-s3compat
 # (aws); MinIO/path-less S3 use object-storage-minio (aminueza/minio). Provider
 # creds and scanner suppressions are emitted per-provider from the maps.
@@ -91,9 +91,7 @@ locals {
   minio_providers    = ["minio", "minio-arm2", "g3", "filebase", "edge"]
   is_s3compat        = contains(local.s3compat_providers, local.provider)
   is_minio           = contains(local.minio_providers, local.provider)
-  # supabase: management-API provider (path-prefixed S3 endpoint, no bucket sub-APIs)
-  is_supabase = local.provider == "supabase"
-  module_name = local.is_s3compat ? "object-storage-s3compat" : local.is_minio ? "object-storage-minio" : "object-storage-${local.provider}"
+  module_name        = local.is_s3compat ? "object-storage-s3compat" : local.is_minio ? "object-storage-minio" : "object-storage-${local.provider}"
 
   # --- native providers whose creds live in secret/s3-orchestrator (S3-style key/secret) ---
   vault_cred_providers = {
@@ -103,6 +101,65 @@ locals {
   vcp        = lookup(local.vault_cred_providers, local.provider, null)
   vcp_key    = try(local.vcp.key_arg, "")
   vcp_secret = try(local.vcp.secret_arg, "")
+
+  # --- which provider block the leaf generates; also names the file it lands in ---
+  provider_kind = (
+    local.vcp != null ? "creds" :
+    local.is_s3compat ? "s3compat" :
+    local.is_minio ? "minio" :
+    local.provider == "supabase" ? "supabase" : "none"
+  )
+
+  # --- the secret/s3-orchestrator fields every block below reads ---
+  s3o_data = "data.vault_kv_secret_v2.s3_orchestrator.data"
+
+  provider_blocks = {
+    # --- native providers with S3-style keys (b2/tigris) ---
+    creds = <<-EOF
+      provider "${local.provider}" {
+        ${local.vcp_key}    = ${local.s3o_data}["${local.vault_key}_s3_access_key"]
+        ${local.vcp_secret} = ${local.s3o_data}["${local.vault_key}_s3_secret_key"]
+      }
+    EOF
+
+    # --- generic S3-compatible aws provider (e2/c2) ---
+    s3compat = <<-EOF
+      provider "aws" {
+        region     = lookup(${local.s3o_data}, "${local.vault_key}_s3_region", "us-east-1")
+        access_key = ${local.s3o_data}["${local.vault_key}_s3_access_key"]
+        secret_key = ${local.s3o_data}["${local.vault_key}_s3_secret_key"]
+
+        skip_credentials_validation = true
+        skip_requesting_account_id  = true
+        skip_metadata_api_check     = true
+        skip_region_validation      = true
+        s3_use_path_style           = true
+
+        endpoints {
+          s3 = ${local.s3o_data}["${local.vault_key}_s3_endpoint"]
+        }
+      }
+    EOF
+
+    # --- self-hosted MinIO + path-less S3-compat ---
+    minio = <<-EOF
+      provider "minio" {
+        minio_server   = replace(replace(${local.s3o_data}["${local.vault_key}_s3_endpoint"], "https://", ""), "http://", "")
+        minio_user     = ${local.s3o_data}["${local.vault_key}_s3_access_key"]
+        minio_password = ${local.s3o_data}["${local.vault_key}_s3_secret_key"]
+        minio_region   = lookup(${local.s3o_data}, "${local.vault_key}_s3_region", "us-east-1")
+        minio_ssl      = startswith(${local.s3o_data}["${local.vault_key}_s3_endpoint"], "https")
+        s3_compat_mode = true
+      }
+    EOF
+
+    # --- management API, authenticated with a PAT (sbp_...) ---
+    supabase = <<-EOF
+      provider "supabase" {
+        access_token = ${local.s3o_data}["supabase_access_token"]
+      }
+    EOF
+  }
 
   # --- per-provider scanner suppressions (accepted homelab gaps on managed-as-is buckets) ---
   s3compat_checkov = ["CKV2_AWS_6", "CKV2_AWS_61", "CKV2_AWS_62", "CKV_AWS_144", "CKV_AWS_145", "CKV_AWS_18", "CKV_AWS_19", "CKV_AWS_20", "CKV_AWS_21", "CKV_AWS_57", "CKV_AWS_93"]
@@ -127,89 +184,19 @@ terraform {
   source = "${get_repo_root()}/infrastructure/terragrunt/modules//${local.module_name}"
 }
 
-# --- native vault-sourced provider creds (b2/tigris) ---
-generate "provider_creds" {
-  path      = "provider_creds.tf"
+# --- the provider block and the Vault read behind it; oci, ibm, r2 and gcp take
+#     their credentials from inputs or the environment and generate nothing ---
+generate "provider" {
+  path      = "provider_${local.provider_kind}.tf"
   if_exists = "overwrite"
-  disable   = local.vcp == null
+  disable   = local.provider_kind == "none"
   contents  = <<-EOF
     data "vault_kv_secret_v2" "s3_orchestrator" {
       mount = "secret"
       name  = "s3-orchestrator"
     }
 
-    provider "${local.provider}" {
-      ${local.vcp_key}    = data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_access_key"]
-      ${local.vcp_secret} = data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_secret_key"]
-    }
-  EOF
-}
-
-# --- generic S3-compatible aws provider; endpoint + creds from Vault (e2/c2) ---
-generate "provider_s3compat" {
-  path      = "provider_s3compat.tf"
-  if_exists = "overwrite"
-  disable   = !local.is_s3compat
-  contents  = <<-EOF
-    data "vault_kv_secret_v2" "s3_orchestrator" {
-      mount = "secret"
-      name  = "s3-orchestrator"
-    }
-
-    provider "aws" {
-      region     = lookup(data.vault_kv_secret_v2.s3_orchestrator.data, "${local.vault_key}_s3_region", "us-east-1")
-      access_key = data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_access_key"]
-      secret_key = data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_secret_key"]
-
-      skip_credentials_validation = true
-      skip_requesting_account_id  = true
-      skip_metadata_api_check     = true
-      skip_region_validation      = true
-      s3_use_path_style           = true
-
-      endpoints {
-        s3 = data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_endpoint"]
-      }
-    }
-  EOF
-}
-
-# --- minio provider for self-hosted MinIO + path-less S3-compat (minio/minio-arm2) ---
-generate "provider_minio" {
-  path      = "provider_minio.tf"
-  if_exists = "overwrite"
-  disable   = !local.is_minio
-  contents  = <<-EOF
-    data "vault_kv_secret_v2" "s3_orchestrator" {
-      mount = "secret"
-      name  = "s3-orchestrator"
-    }
-
-    provider "minio" {
-      minio_server   = replace(replace(data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_endpoint"], "https://", ""), "http://", "")
-      minio_user     = data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_access_key"]
-      minio_password = data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_secret_key"]
-      minio_region   = lookup(data.vault_kv_secret_v2.s3_orchestrator.data, "${local.vault_key}_s3_region", "us-east-1")
-      minio_ssl      = startswith(data.vault_kv_secret_v2.s3_orchestrator.data["${local.vault_key}_s3_endpoint"], "https")
-      s3_compat_mode = true
-    }
-  EOF
-}
-
-# --- supabase management-API provider; PAT (sbp_...) from Vault ---
-generate "provider_supabase" {
-  path      = "provider_supabase.tf"
-  if_exists = "overwrite"
-  disable   = !local.is_supabase
-  contents  = <<-EOF
-    data "vault_kv_secret_v2" "s3_orchestrator" {
-      mount = "secret"
-      name  = "s3-orchestrator"
-    }
-
-    provider "supabase" {
-      access_token = data.vault_kv_secret_v2.s3_orchestrator.data["supabase_access_token"]
-    }
+    ${trimspace(lookup(local.provider_blocks, local.provider_kind, ""))}
   EOF
 }
 

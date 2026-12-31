@@ -169,13 +169,16 @@ inputs = {
 
 When multiple leaves share the same module with different inputs, the
 env_helper switches on `basename(get_terragrunt_dir())` and looks up the
-per-leaf slice in a `root.hcl` map:
+per-leaf slice in a map it holds itself:
 
 ```hcl
 locals {
-  root      = read_terragrunt_config(find_in_parent_folders("root.hcl"))
   leaf_name = basename(get_terragrunt_dir())
-  config    = local.root.locals.remote_files_configs[local.leaf_name]
+
+  remote_files_configs = {
+    "shared" = { targets = [...], bundles = [...] }
+  }
+  config = local.remote_files_configs[local.leaf_name]
 }
 
 inputs = {
@@ -184,9 +187,40 @@ inputs = {
 }
 ```
 
-The leaf dir name is the routing key. Per-leaf config goes into a path-
-keyed map in `root.hcl` (e.g. `remote_files_configs`,
-`block_volume_oci_configs`).
+The leaf dir name is the routing key. The map lives in the env_helper
+that reads it (e.g. `remote_files_configs`, `block_volume_oci_configs`,
+`proxmox_vms`), not in `root.hcl`.
+
+### Where a value lives
+
+| Read by | Lives in |
+|---|---|
+| One env_helper | That env_helper's `locals` |
+| Several, and it is static (an id, an address, a zone) | `root.hcl` |
+| Several, and it is a list that grows with the work | `_catalogs/<name>.hcl` |
+
+A catalog is a `locals` block and nothing else, read by path:
+
+```hcl
+locals {
+  catalog = read_terragrunt_config("${get_repo_root()}/infrastructure/terragrunt/_catalogs/repositories.hcl").locals
+}
+```
+
+`_catalogs/repositories.hcl` is the example: one entry per repository, its
+attributes saying which env_helpers act on it. No `get_env()` and no
+secret values; a catalog names where a secret is, not what it holds.
+
+### Iterate, don't repeat
+
+- A list of targets is written once. Everything that acts on it loops over
+  it, so adding a target is one edit.
+- Entries that differ in a few fields share a base map and
+  `merge(local.<base>, {...})` their own.
+- Keep `for_each` keys identical when turning written-out entries into a
+  loop. A changed key destroys and recreates the resource.
+- Terraform can't loop over provider aliases, so per-alias resources (the
+  paired Pi-hole records) stay written out.
 
 ### Inline switches inside an env_helper
 
@@ -373,23 +407,28 @@ forbidden -- extend `_common.mk` instead.
 
 ## 6. root.hcl
 
-The single source of truth for cross-leaf config.
+Common static values that two or more env_helpers read and that rarely
+change.
 
 Sections (preserve this order):
 
 1. **Path parsing** -- `node_name`, `provider_type` from
    `get_original_terragrunt_dir()`. env_helpers key off these.
 2. **Environment config** -- defaults read from optional `env.yaml`.
-3. **Cluster + WireGuard + SSH** -- shared topology.
+3. **Network + SSH** -- shared CIDRs, WireGuard subnet, bootstrap key.
 4. **Provider-specific defaults** -- `aws_defaults`, `oci_defaults`, etc.
-5. **`proxmox_vm_groups`** -- VM source of truth, keyed by terragrunt dir.
-6. **Per-leaf path-keyed maps** -- `remote_files_configs`,
-   `block_volume_oci_configs`, etc.
-7. **`remote_state`** -- Consul backend.
-8. **`generate` blocks** -- checkov_config, trivy_ignore, providers (if
-   re-enabled).
+5. **Cloudflare** -- account and tunnel ids, `cloudflare_zones`.
+6. **s3-orchestrator** -- artifacts bucket, `edge_backends`.
+7. **`nodes`, `pihole_nodes`** -- name -> address. Nothing else spells out
+   a node's IP.
+8. **`web_services`** -- service DNS source of truth.
+9. **`terraform`** -- binary and the checkov hook.
+10. **`remote_state`** -- Consul backend.
 
 Rules:
+- A map only one env_helper reads belongs in that env_helper (section 4).
+- Editing `root.hcl` marks every unit as affected in CI, so a list that
+  grows with the work goes in `_catalogs/`.
 - Box-section header before each numbered section above. 79-char dividers.
 - Single-line `# --- ... ---` comments inline to explain non-obvious
   values.
@@ -688,6 +727,7 @@ When adding a new `.tf` / `.hcl` file, verify before commit:
 - [ ] If a leaf: exactly two `include` blocks, nothing else.
 - [ ] If an env_helper: one helper per module, branches for shape
       variations (don't spawn siblings).
+- [ ] If a list of targets: written once, in the place section 4 gives.
 - [ ] If `tests/default.tftest.hcl`: `command = plan`, mock_provider for
       every alias, box headers per `run`, single-line comments per
       `assert`.

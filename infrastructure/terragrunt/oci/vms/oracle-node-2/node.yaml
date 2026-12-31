@@ -13,9 +13,6 @@ cpu: 1
 memory_gb: 1
 disk_gb: 50
 
-# WireGuard
-wireguard_address: "10.200.0.12"
-
 # Node classification
 node_class: cloud
 node_pool: ""

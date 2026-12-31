@@ -96,11 +96,14 @@ locals {
   # dns / cloudflare-tokens / vault-secrets env_helpers)
   # ---------------------------------------------------------------------------
 
-  cloudflare_account_id          = "02e53aa2113dc76e57f9598af2f74939"
-  cloudflare_alexfreidah_zone_id = "79e647e591f69cc27254bf4771464619"
-  cloudflare_munchbox_zone_id    = "bd3f7236466255155ab59b9d21cd88fd"
-  cloudflare_tunnel_id           = "7030f58c-6e0b-4161-8ae3-b7b96f56ffb7"
-  cloudflare_tunnel_cname        = "7030f58c-6e0b-4161-8ae3-b7b96f56ffb7.cfargotunnel.com"
+  cloudflare_account_id   = "02e53aa2113dc76e57f9598af2f74939"
+  cloudflare_tunnel_id    = "7030f58c-6e0b-4161-8ae3-b7b96f56ffb7"
+  cloudflare_tunnel_cname = "7030f58c-6e0b-4161-8ae3-b7b96f56ffb7.cfargotunnel.com"
+
+  cloudflare_zones = {
+    alexfreidah = "79e647e591f69cc27254bf4771464619"
+    munchbox    = "bd3f7236466255155ab59b9d21cd88fd"
+  }
 
   # ---------------------------------------------------------------------------
   # S3-ORCHESTRATOR ARTIFACTS
@@ -124,9 +127,9 @@ locals {
   # <name>-proxy.munchbox.cc. Those providers waive egress on traffic leaving
   # to Cloudflare, so a read through the edge costs nothing to pull out of the
   # backend. Read by cloudflare-worker-routes (the workers), dns and pihole-dns
-  # (their records) and cloudflare-waf (their skip rule). host is a bare
-  # hostname: the worker sets it on the URL, so a scheme would make it
-  # unroutable.
+  # (their records), cloudflare-waf (their skip rule), access-keys (their
+  # keypairs) and vault-config (who reads those). host is a bare hostname: the
+  # worker sets it on the URL, so a scheme would make it unroutable.
   # ---------------------------------------------------------------------------
 
   edge_backends = {
@@ -136,11 +139,43 @@ locals {
   }
 
   # ---------------------------------------------------------------------------
-  # PI-HOLE  (shared provider URLs; record maps live in pihole-dns/pihole-config)
+  # NODES  (name -> address; oracle nodes by their WireGuard address)
+  #
+  # Every entry gets a <name>.munchbox.cc record from pihole-dns. proxmox-cluster
+  # and bootstrap look their own address up here by leaf name.
   # ---------------------------------------------------------------------------
 
-  pihole_primary_url   = "http://192.168.68.62" # green
-  pihole_secondary_url = "http://192.168.68.64" # logan
+  nodes = {
+    "goren"           = "192.168.68.60"
+    "stabler"         = "192.168.68.61"
+    "nomad-server-03" = "192.168.68.58"
+    "cabot"           = "192.168.68.59"
+    "mccoy"           = "192.168.68.63"
+    "fontana"         = "192.168.68.65"
+    "rubirosa"        = "192.168.68.69"
+    "nomad-client-01" = "192.168.68.67"
+    "nomad-client-02" = "192.168.68.72"
+    "nomad-client-03" = "192.168.68.71"
+    "nomad-client-04" = "192.168.68.73"
+    "nomad-client-05" = "192.168.68.74"
+    "oracle-node-1"   = "10.200.0.11"
+    "oracle-node-2"   = "10.200.0.12"
+    "oracle-arm-1"    = "10.200.0.13"
+    "oracle-arm-2"    = "10.200.0.14"
+    "cinc-server"     = "192.168.68.99"
+  }
+
+  # ---------------------------------------------------------------------------
+  # PI-HOLE  (green is primary; record maps live in pihole-dns/pihole-config)
+  # ---------------------------------------------------------------------------
+
+  pihole_nodes = {
+    green = "192.168.68.62"
+    logan = "192.168.68.64"
+  }
+
+  pihole_primary_url   = "http://${local.pihole_nodes.green}"
+  pihole_secondary_url = "http://${local.pihole_nodes.logan}"
 
   # ---------------------------------------------------------------------------
   # WEB SERVICES CATALOG  (single source of truth for service DNS)

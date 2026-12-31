@@ -33,10 +33,7 @@ locals {
   leaf_dir      = get_terragrunt_dir()
 
   # --- SSH-reachable Pi-hole nodes (remote-files targets) ---
-  pihole_nodes = [
-    { name = "green", host = "192.168.68.62" },
-    { name = "logan", host = "192.168.68.64" },
-  ]
+  pihole_nodes = [for name, ip in local.root.locals.pihole_nodes : { name = name, host = ip }]
 
   # --- keyed by leaf dir name (node_name). Each entry = targets to ship to +
   #     bundles of files with a check/restart hook. File CONTENT is not here;

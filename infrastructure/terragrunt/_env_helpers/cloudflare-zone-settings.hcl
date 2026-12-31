@@ -28,12 +28,12 @@ dependency "cloudflare_tokens" {
 }
 
 locals {
-  root = read_terragrunt_config(find_in_parent_folders("root.hcl"))
+  root  = read_terragrunt_config(find_in_parent_folders("root.hcl"))
+  zones = local.root.locals.cloudflare_zones
 
-  zones = {
-    munchbox    = local.root.locals.cloudflare_munchbox_zone_id
-    alexfreidah = local.root.locals.cloudflare_alexfreidah_zone_id
-  }
+  # --- munchbox.cc hosts serving a Hugo docs site from nginx: each gets the
+  #     cache rule and the index.html redirect below, in this order ---
+  docs_sites = ["s3-orchestrator", "vagabond"]
 
   # --- security/TLS baseline applied to every managed zone ---
   baseline = {
@@ -89,32 +89,22 @@ locals {
   #     here wins; codified so a dashboard edit can't quietly override the
   #     baseline again.
   #
-  # The s3-orchestrator rule was override_origin 14400 browser / 86400 edge,
-  # which ignored the origin entirely: nginx's `no-cache` on html became a 4h
-  # browser pin, and the edge served day-old html. respect_origin hands the
-  # decision back to nginx, which already sets it per content type (no-cache
-  # for html, 1y for hashed assets). cache stays true so those assets are
-  # still edge-cacheable on their own headers. ---
+  # respect_origin leaves the decision to nginx, which sets it per content type
+  # (no-cache for html, 1y for hashed assets); overriding it pins stale html in
+  # browsers and at the edge. cache is true so the assets are edge-cacheable on
+  # their own headers. ---
   cache_rulesets = {
     munchbox = {
       zone_id = local.zones.munchbox
       name    = "default"
       rules = [
-        {
-          description = "s3-orchestrator"
-          expression  = "(http.request.full_uri contains \"s3-orchestrator.munchbox.cc\")"
+        for site in local.docs_sites : {
+          description = site
+          expression  = "(http.request.full_uri contains \"${site}.munchbox.cc\")"
           cache       = true
           browser_ttl = { mode = "respect_origin" }
           edge_ttl    = { mode = "respect_origin" }
-        },
-        # --- vagabond's docs site: the same nginx cache headers. ---
-        {
-          description = "vagabond"
-          expression  = "(http.request.full_uri contains \"vagabond.munchbox.cc\")"
-          cache       = true
-          browser_ttl = { mode = "respect_origin" }
-          edge_ttl    = { mode = "respect_origin" }
-        },
+        }
       ]
     }
   }
@@ -133,25 +123,23 @@ locals {
     munchbox = {
       zone_id = local.zones.munchbox
       name    = "default"
-      rules = [
-        {
-          description       = "s3-orchestrator: strip index.html"
-          expression        = "(http.host eq \"s3-orchestrator.munchbox.cc\" and ends_with(http.request.uri.path, \"/index.html\"))"
-          target_expression = "concat(\"https://\", http.host, substring(http.request.uri.path, 0, -10))"
-        },
-        # --- vagabond's docs site is Hugo too. ---
-        {
-          description       = "vagabond: strip index.html"
-          expression        = "(http.host eq \"vagabond.munchbox.cc\" and ends_with(http.request.uri.path, \"/index.html\"))"
-          target_expression = "concat(\"https://\", http.host, substring(http.request.uri.path, 0, -10))"
-        },
+      rules = concat(
+        [
+          for site in local.docs_sites : {
+            description       = "${site}: strip index.html"
+            expression        = "(http.host eq \"${site}.munchbox.cc\" and ends_with(http.request.uri.path, \"/index.html\"))"
+            target_expression = "concat(\"https://\", http.host, substring(http.request.uri.path, 0, -10))"
+          }
+        ],
         # --- the apex has no site of its own; send it to the personal site ---
-        {
-          description = "munchbox.cc apex -> alexfreidah.com"
-          expression  = "(http.host eq \"munchbox.cc\")"
-          target_url  = "https://alexfreidah.com/"
-        },
-      ]
+        [
+          {
+            description = "munchbox.cc apex -> alexfreidah.com"
+            expression  = "(http.host eq \"munchbox.cc\")"
+            target_url  = "https://alexfreidah.com/"
+          },
+        ],
+      )
     }
   }
 

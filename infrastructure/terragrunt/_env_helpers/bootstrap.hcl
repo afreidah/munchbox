@@ -145,7 +145,7 @@ inputs = {
   chef_data_bag_secret_vault_field = "value"
 
   hosts_overrides = {
-    "cinc-server.munchbox.cc" = "192.168.68.99"
+    "cinc-server.munchbox.cc" = local.root.locals.nodes["cinc-server"]
   }
 
   # --- Required from path/node config ---
@@ -158,7 +158,7 @@ inputs = {
   disk_gb   = try(local.node_config.disk_gb, 20)
 
   # --- WireGuard per-node ---
-  wireguard_address     = local.node_config.wireguard_address
+  wireguard_address     = local.root.locals.nodes[local.root.locals.node_name]
   wireguard_private_key = get_env("WG_PRIVATE_KEY_${upper(replace(local.root.locals.node_name, "-", "_"))}", "")
 
   # --- Optional node-level overrides ---
