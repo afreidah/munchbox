@@ -34,16 +34,8 @@ locals {
   #     template. The record plans clean either way, so absence of drift here is
   #     not evidence the beacon reports. ---
   sites = {
-    munchbox = {
-      zone_tag     = local.root.locals.cloudflare_munchbox_zone_id
-      auto_install = true
-      enabled      = true
-    }
-    alexfreidah = {
-      zone_tag     = local.root.locals.cloudflare_alexfreidah_zone_id
-      auto_install = true
-      enabled      = true
-    }
+    for name, id in local.root.locals.cloudflare_zones :
+    name => { zone_tag = id, auto_install = true, enabled = true }
   }
 }
 

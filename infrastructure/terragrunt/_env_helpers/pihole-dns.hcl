@@ -4,8 +4,8 @@
 #
 # Composition for the pihole-dns module. munchbox.cc service records come from
 # the shared catalog (root.locals.web_services) expanded to A-records at the
-# traefik VIP; node records (pihole_special_dns_records) + traefik_vip live
-# here. pihole_primary/secondary_url come from root.hcl.
+# traefik VIP, and node records from root.locals.nodes. traefik_vip lives here;
+# pihole_primary/secondary_url come from root.hcl.
 #
 # Author: Alex Freidah / Project: Munchbox
 # -----------------------------------------------------------------------------
@@ -20,27 +20,14 @@ locals {
   traefik_vip = "192.168.68.50"
 
   # --- hosts reached directly by ip ---
-  pihole_special_dns_records = {
-    "goren"           = { domain = "goren.munchbox.cc", ip = "192.168.68.60" }
-    "stabler"         = { domain = "stabler.munchbox.cc", ip = "192.168.68.61" }
-    "nomad-server-03" = { domain = "nomad-server-03.munchbox.cc", ip = "192.168.68.58" }
-    "cabot"           = { domain = "cabot.munchbox.cc", ip = "192.168.68.59" }
-    "mccoy"           = { domain = "mccoy.munchbox.cc", ip = "192.168.68.63" }
-    "fontana"         = { domain = "fontana.munchbox.cc", ip = "192.168.68.65" }
-    "rubirosa"        = { domain = "rubirosa.munchbox.cc", ip = "192.168.68.69" }
-    "nomad-client-01" = { domain = "nomad-client-01.munchbox.cc", ip = "192.168.68.67" }
-    "nomad-client-02" = { domain = "nomad-client-02.munchbox.cc", ip = "192.168.68.72" }
-    "nomad-client-03" = { domain = "nomad-client-03.munchbox.cc", ip = "192.168.68.71" }
-    "nomad-client-04" = { domain = "nomad-client-04.munchbox.cc", ip = "192.168.68.73" }
-    "nomad-client-05" = { domain = "nomad-client-05.munchbox.cc", ip = "192.168.68.74" }
-    "oracle-node-1"   = { domain = "oracle-node-1.munchbox.cc", ip = "10.200.0.11" }
-    "oracle-node-2"   = { domain = "oracle-node-2.munchbox.cc", ip = "10.200.0.12" }
-    "oracle-arm-1"    = { domain = "oracle-arm-1.munchbox.cc", ip = "10.200.0.13" }
-    "oracle-arm-2"    = { domain = "oracle-arm-2.munchbox.cc", ip = "10.200.0.14" }
-    "cinc-server"     = { domain = "cinc-server.munchbox.cc", ip = "192.168.68.99" }
+  node_records = {
+    for name, ip in local.root.locals.nodes :
+    name => { domain = "${name}.munchbox.cc", ip = ip }
+  }
 
-    # --- the apex is a Cloudflare redirect with no LAN origin, so it resolves
-    #     to the edge for the same reason as edge_proxy_records ---
+  # --- the apex is a Cloudflare redirect with no LAN origin, so it resolves
+  #     to the edge for the same reason as edge_proxy_records ---
+  apex_record = {
     "munchbox-apex" = { domain = "munchbox.cc", ip = local.cloudflare_edge_ip }
   }
 
@@ -82,6 +69,6 @@ inputs = {
   pihole_password_primary   = get_env("TF_VAR_pihole_password_primary", "")
   pihole_password_secondary = get_env("TF_VAR_pihole_password_secondary", "")
 
-  dns_records   = merge(local.traefik_records, local.pihole_special_dns_records, local.edge_proxy_records)
+  dns_records   = merge(local.traefik_records, local.node_records, local.apex_record, local.edge_proxy_records)
   cname_records = {}
 }

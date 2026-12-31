@@ -39,9 +39,29 @@ dependency "passwords" {
 }
 
 locals {
-  root = read_terragrunt_config(find_in_parent_folders("root.hcl"))
-  mz   = local.root.locals.cloudflare_munchbox_zone_id
-  az   = local.root.locals.cloudflare_alexfreidah_zone_id
+  root  = read_terragrunt_config(find_in_parent_folders("root.hcl"))
+  zones = local.root.locals.cloudflare_zones
+
+  # --- Super Bot Fight Mode + AI bot controls, the same on every zone. The
+  #     "likely automated" tier is Business+ only, so it's intentionally unset.
+  #
+  # verified_bots is pinned to allow because the sites here exist to be indexed;
+  # Googlebot takes that path.
+  #
+  # definitely_automated is a challenge rather than a block because SBFM
+  # classifies on source IP, not user agent, so a block refuses a plain browser
+  # from any datacenter or hosting ASN: corporate VPNs, egress proxies and WARP,
+  # which is where resume.alexfreidah.com is often read from. A challenge still
+  # fails automation, which cannot solve the JS. ---
+  bot_management = {
+    sbfm_definitely_automated       = "managed_challenge"
+    sbfm_verified_bots              = "allow"
+    sbfm_static_resource_protection = false
+    optimize_wordpress              = false
+    enable_js                       = true
+    ai_bots_protection              = "block"
+    crawler_protection              = "enabled"
+  }
 
   # --- blackbox-exporter-external probes from an Oracle node, which Cloudflare
   #     classes as automated and challenges. A request carrying its token skips
@@ -114,52 +134,10 @@ inputs = {
   cloudflare_api_token = dependency.cloudflare_tokens.outputs.token_values["wafbot"]
 
   # --- managed WAF ruleset: both zones are Pro ---
-  managed_rules_zones = {
-    alexfreidah = local.az
-    munchbox    = local.mz
-  }
+  managed_rules_zones = local.zones
 
   bot_management = {
-    # --- munchbox.cc: Pro plan -> Super Bot Fight Mode + AI bot controls.
-    #
-    # The docs sites here exist to be indexed, so verified bots are pinned to
-    # allow rather than left to the dashboard default; Googlebot takes that
-    # path. definitely_automated is a challenge for the same reason as
-    # alexfreidah.com below. ---
-    munchbox = {
-      zone_id                         = local.mz
-      sbfm_definitely_automated       = "managed_challenge"
-      sbfm_verified_bots              = "allow"
-      sbfm_static_resource_protection = false
-      optimize_wordpress              = false
-      enable_js                       = true
-      ai_bots_protection              = "block"
-      crawler_protection              = "enabled"
-    }
-    # --- alexfreidah.com: Pro plan -> Super Bot Fight Mode + AI bot controls.
-    #     "likely automated" tier is Business+ only, so it's intentionally unset.
-    #
-    # definitely_automated is a challenge rather than a block because SBFM
-    # classifies on source IP, not user agent: a plain browser from any
-    # datacenter or hosting ASN was getting a hard 403. Verified from an Oracle
-    # node, where a normal Chrome UA was refused while the same request from a
-    # residential IP succeeded. That catches corporate VPNs, egress proxies and
-    # WARP -- and resume.alexfreidah.com exists to be read by strangers, often
-    # from exactly those networks.
-    #
-    # managed_challenge still fails automation, which cannot solve the JS, but
-    # lets a real browser through. Crawlers are unaffected either way; they take
-    # the verified_bots path below. ---
-    alexfreidah = {
-      zone_id                         = local.az
-      sbfm_definitely_automated       = "managed_challenge"
-      sbfm_verified_bots              = "allow"
-      sbfm_static_resource_protection = false
-      optimize_wordpress              = false
-      enable_js                       = true
-      ai_bots_protection              = "block"
-      crawler_protection              = "enabled"
-    }
+    for name, id in local.zones : name => merge(local.bot_management, { zone_id = id })
   }
 
   # --- custom rules, in order. alexfreidah.com's entrypoint was made in the
@@ -167,7 +145,7 @@ inputs = {
   #     and verbatim, to be kept as is; the probe never matches it. ---
   custom_rules = {
     alexfreidah = {
-      zone_id = local.az
+      zone_id = local.zones.alexfreidah
       rules = [
         {
           description = "No-Russian-Pricks"
@@ -182,7 +160,7 @@ inputs = {
       ]
     }
     munchbox = {
-      zone_id = local.mz
+      zone_id = local.zones.munchbox
       rules = [
         merge(local.probe_skip, {
           expression = format(local.probe_skip_expression, dependency.passwords.outputs.vault_data["blackbox-exporter-external"].probe_token)

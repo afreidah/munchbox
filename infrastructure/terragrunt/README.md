@@ -20,8 +20,9 @@ terragrunt-wrapped terraform.
 
 ```
 infrastructure/terragrunt/
-+-- root.hcl                    # Centralized config: paths, locals, generate blocks, remote_state
-+-- _env_helpers/               # One per module; bridges root.hcl locals -> module inputs
++-- root.hcl                    # Shared static values, the checkov hook, remote_state
++-- _catalogs/                  # Lists several env_helpers iterate over (repositories)
++-- _env_helpers/               # One per module; per-leaf config, wired to module inputs
 +-- modules/                    # Reusable terraform modules (one concern per module)
 +-- cluster/                    # Provider-agnostic leaves (consul-acls, nomad-acls, vault-config, vault-secrets, secrets)
 +-- dns/                        # Pihole + Cloudflare records
@@ -107,32 +108,34 @@ inputs = {
 }
 ```
 
-If multiple leaves share the same module (e.g. `global/pihole-consul/green`
-and `global/pihole-consul/logan`), the env_helper switches inside based on
+If multiple leaves share the same module (e.g. `dns/pihole/consul/green`
+and `dns/pihole/consul/logan`), the env_helper switches inside based on
 `basename(get_terragrunt_dir())` -- the leaf dir name is the routing key.
-Per-leaf config goes into a path-keyed map in `root.hcl`.
+Per-leaf config goes into a path-keyed map in that env_helper.
+
+A list several env_helpers act on lives in `_catalogs/`. For example,
+`_catalogs/repositories.hcl` has one entry per repository, and the token
+renewer, runner scaler, GitHub secrets and Forgejo secrets all read it.
 
 ---
 
 ## root.hcl
 
-The single source of truth for cross-leaf config. Sections:
+Static values that two or more env_helpers read and that rarely change.
+Sections:
 
 - **Path parsing** -- `node_name` / `provider_type` derived from the leaf's
   directory; env_helpers key off these.
-- **Provider-specific defaults** -- `aws_defaults`, `oci_defaults`,
-  `proxmox_defaults`.
 - **Network CIDRs, WireGuard, SSH** -- shared across every leaf that needs
   to reason about the cluster topology.
-- **`proxmox_vm_groups`** -- the source of truth for every Proxmox VM. Keyed
-  by `terragrunt/proxmox/<dir>/`, looked up via `basename(...)`.
-- **Path-keyed per-leaf maps** -- `block_volume_oci_configs`,
-  `remote_files_configs`, etc. Used by env_helpers that serve multiple
-  leaves of the same module.
+- **Provider-specific defaults** -- `aws_defaults`, `oci_defaults`,
+  `gcp_defaults`, `proxmox_defaults`.
+- **Cloudflare** -- account and tunnel ids, `cloudflare_zones`.
+- **s3-orchestrator** -- the artifacts bucket and `edge_backends`.
+- **`nodes`, `pihole_nodes`** -- name -> address for every machine.
+- **`web_services`** -- the source of truth for service DNS.
 - **`remote_state`** -- Consul backend at
-  `terraform/munchbox/<provider>/<node_name>`. Each leaf has isolated state.
-- **`generate "providers"`** -- currently commented out; each module owns its
-  own provider configs (see issue #122 for the historical context).
+  `terraform/munchbox/<leaf path>`. Each leaf has isolated state.
 
 ---
 
@@ -189,15 +192,16 @@ terragrunt import '<resource>.<name>' '<id>'
 
 ## Adding a new Proxmox VM
 
-1. Add the VM entry under `root.hcl` -> `locals.proxmox_vm_groups.<group>.
-   <hostname>` with target_node / vmid / memory / cores / disk / cloud_init.
-2. Apply the existing leaf for that group:
+1. Add its address to `nodes` in `root.hcl`.
+2. Add the VM to `proxmox_vms` in `_env_helpers/proxmox-cluster.hcl`, keyed
+   by hostname, with target_node / vmid / memory / cores / disk / cloud_init.
+3. Create the leaf `proxmox/vms/<hostname>/` (two `include` blocks) and
+   apply it:
    ```bash
-   cd proxmox/<group> && terragrunt apply
+   cd proxmox/vms/<hostname> && terragrunt apply
    ```
-3. The Proxmox provider handles the actual VM creation; cinc-client
-   converges it on first boot. There is no per-VM leaf directory unless
-   the VM is in its own group (e.g. `cinc-server`).
+4. The Proxmox provider handles the actual VM creation; cinc-client
+   converges it on first boot.
 
 ---
 
@@ -206,9 +210,9 @@ terragrunt import '<resource>.<name>' '<id>'
 When one module serves multiple hosts with different inputs, the env_helper
 becomes a switch instead of a pass-through:
 
-1. Create the per-host leaf dirs: `global/<module>/<host1>/`,
-   `global/<module>/<host2>/`. Each is the same two-include skeleton.
-2. Add a path-keyed config map under `root.hcl` keyed by the leaf dir name:
+1. Create the per-host leaf dirs: `<area>/<module>/<host1>/`,
+   `<area>/<module>/<host2>/`. Each is the same two-include skeleton.
+2. Add a config map to the env_helper, keyed by the leaf dir name:
    ```hcl
    <module>_configs = {
      host1 = { ... }
@@ -226,11 +230,11 @@ becomes a switch instead of a pass-through:
 State lives in Consul at:
 
 ```
-terraform/munchbox/<provider>/<node_name>
+terraform/munchbox/<leaf path>
 ```
 
-Where `<provider>` and `<node_name>` are parsed from the leaf's filesystem
-path by root.hcl. Each leaf has isolated state; destroying one doesn't
+Where `<leaf path>` is the leaf's directory relative to root.hcl, e.g.
+`cluster/vault-config`. Each leaf has isolated state; destroying one doesn't
 touch another. Locking is enabled.
 
 ---

@@ -13,12 +13,13 @@ terraform {
   source = "${get_repo_root()}/infrastructure/terragrunt/modules//nomad-acls"
 }
 
-inputs = {
-  nomad_bootstrap_token = get_env("NOMAD_TOKEN", "")
-  vault_mount           = "secret"
-
-  # --- ACL Policies (operator + service) ---
-  policies = {
+locals {
+  # --- One entry per identity. rules_hcl makes a policy named for the key;
+  #     token mints a token and writes it to Vault, defaulting to that policy,
+  #     to secret/<key> and to the nomad_token field. An entry can carry either
+  #     alone: operator policies have no token, and github-runner borrows
+  #     ci-runner's policy. ---
+  acl_entries = {
     "admin" = {
       description = "Full cluster administration access"
       rules_hcl   = <<-EOT
@@ -64,6 +65,7 @@ inputs = {
         agent { policy = "write" }
         operator { policy = "write" }
       EOT
+      token       = { type = "management", policies = [] }
     }
 
     "prometheus" = {
@@ -73,6 +75,11 @@ inputs = {
         node { policy = "read" }
         agent { policy = "read" }
       EOT
+      token       = { vault_path = "prometheus-nomad" }
+    }
+
+    "nomad-ui" = {
+      token = { type = "management", policies = [], field = "token" }
     }
 
     # --- restart-only: `nomad job restart` needs read-job + alloc-lifecycle, nothing else ---
@@ -84,6 +91,7 @@ inputs = {
           capabilities = ["alloc-lifecycle"]
         }
       EOT
+      token       = { vault_path = "nomad/auto-restart-webhook", field = "token" }
     }
 
     # --- runner autoscaler: dispatch ci-runner + deregister (reap) it ---
@@ -95,10 +103,13 @@ inputs = {
           capabilities = ["dispatch-job", "submit-job"]
         }
       EOT
+      token       = {}
     }
 
     # --- ci-runner: server-side `nomad job validate`/`plan` from CI. submit-job
-    #     is the capability the validate/plan endpoints require; read lists jobs. ---
+    #     is the capability the validate/plan endpoints require; read lists jobs.
+    #     ci-runner-nomad, not ci-runner: secret/ci-runner is the image-signing
+    #     Vault token (service_tokens in vault-config). ---
     "ci-runner" = {
       description = "CI runner - validate/plan Nomad jobs against the live server"
       rules_hcl   = <<-EOT
@@ -107,12 +118,19 @@ inputs = {
           capabilities = ["submit-job"]
         }
       EOT
+      token       = { vault_path = "ci-runner-nomad" }
+    }
+
+    # --- Vagabond's github-runner: ci-runner's rights, at the prefix Vagabond
+    #     lets it read ---
+    "github-runner" = {
+      token = { policies = ["ci-runner"], vault_path = "vagabond-jobs/default/github-runner/nomad" }
     }
 
     # --- forgejo-ci-runner: the post-merge deploy runs `nomad job run` against
-    #     the live server, which is submit-job. It replaces a management token
-    #     the workflow read from Forgejo's secret store, so the point is what it
-    #     cannot do: no ACL writes, no node drains, no other namespace. ---
+    #     the live server, which is submit-job. Any workflow on the repo can
+    #     read this token, so the point is what it cannot do: no ACL writes, no
+    #     node drains, no other namespace. ---
     "forgejo-ci-runner" = {
       description = "Forgejo CI runner - deploy Nomad jobs on merge to main"
       rules_hcl   = <<-EOT
@@ -121,84 +139,41 @@ inputs = {
           capabilities = ["submit-job", "dispatch-job"]
         }
       EOT
+      token       = { vault_path = "forgejo-ci-runner-nomad" }
     }
   }
 
-  # --- ACL Tokens (services only; operator policies are SSO-attached) ---
+  # --- fan acl_entries out into the three module-shape maps ---
+  policies = {
+    for k, v in local.acl_entries :
+    k => { description = v.description, rules_hcl = v.rules_hcl }
+    if can(v.rules_hcl)
+  }
+
   tokens = {
-    "backup-worker" = {
-      type     = "management"
-      policies = []
+    for k, v in local.acl_entries :
+    k => {
+      type     = try(v.token.type, "client")
+      policies = try(v.token.policies, [k])
     }
-    "prometheus" = {
-      policies = ["prometheus"]
-    }
-    "nomad-ui" = {
-      type     = "management"
-      policies = []
-    }
-    "auto-restart-webhook" = {
-      policies = ["auto-restart-webhook"]
-    }
-    "ci-runner-scaler" = {
-      policies = ["ci-runner-scaler"]
-    }
-    "ci-runner" = {
-      policies = ["ci-runner"]
-    }
-    # --- Vagabond's github-runner: ci-runner's rights ---
-    "github-runner" = {
-      policies = ["ci-runner"]
-    }
-    "forgejo-ci-runner" = {
-      policies = ["forgejo-ci-runner"]
-    }
+    if can(v.token)
   }
 
-  # --- Vault Secret Storage ---
   vault_secrets = {
-    "backup-worker" = {
-      vault_path       = "backup-worker"
-      token_key        = "backup-worker"
-      token_field_name = "nomad_token"
+    for k, v in local.acl_entries :
+    k => {
+      vault_path       = try(v.token.vault_path, k)
+      token_key        = k
+      token_field_name = try(v.token.field, "nomad_token")
     }
-    "prometheus" = {
-      vault_path       = "prometheus-nomad"
-      token_key        = "prometheus"
-      token_field_name = "nomad_token"
-    }
-    "nomad-ui" = {
-      vault_path       = "nomad-ui"
-      token_key        = "nomad-ui"
-      token_field_name = "token"
-    }
-    "auto-restart-webhook" = {
-      vault_path       = "nomad/auto-restart-webhook"
-      token_key        = "auto-restart-webhook"
-      token_field_name = "token"
-    }
-    "ci-runner-scaler" = {
-      vault_path       = "ci-runner-scaler"
-      token_key        = "ci-runner-scaler"
-      token_field_name = "nomad_token"
-    }
-    # --- ci-runner-nomad, not ci-runner: secret/ci-runner is the image-signing
-    #     Vault token (service_tokens in vault-config); keep the KV paths distinct. ---
-    "ci-runner" = {
-      vault_path       = "ci-runner-nomad"
-      token_key        = "ci-runner"
-      token_field_name = "nomad_token"
-    }
-    # --- The prefix Vagabond lets github-runner read ---
-    "github-runner" = {
-      vault_path       = "vagabond-jobs/default/github-runner/nomad"
-      token_key        = "github-runner"
-      token_field_name = "nomad_token"
-    }
-    "forgejo-ci-runner" = {
-      vault_path       = "forgejo-ci-runner-nomad"
-      token_key        = "forgejo-ci-runner"
-      token_field_name = "nomad_token"
-    }
+    if can(v.token)
   }
+}
+
+inputs = {
+  nomad_bootstrap_token = get_env("NOMAD_TOKEN", "")
+  vault_mount           = "secret"
+  policies              = local.policies
+  tokens                = local.tokens
+  vault_secrets         = local.vault_secrets
 }

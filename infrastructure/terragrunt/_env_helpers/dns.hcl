@@ -29,10 +29,18 @@ locals {
   root = read_terragrunt_config(find_in_parent_folders("root.hcl"))
 
   tunnel_cname        = local.root.locals.cloudflare_tunnel_cname
-  munchbox_zone_id    = local.root.locals.cloudflare_munchbox_zone_id
-  alexfreidah_zone_id = local.root.locals.cloudflare_alexfreidah_zone_id
+  munchbox_zone_id    = local.root.locals.cloudflare_zones.munchbox
+  alexfreidah_zone_id = local.root.locals.cloudflare_zones.alexfreidah
 
-  # --- origin defaults the tunnel API echoes back for the alexfreidah hosts ---
+  # --- alexfreidah.com hosts the tunnel routes to traefik, in ingress order ---
+  af_tunnel_hosts = [
+    "alexfreidah.com",
+    "www.alexfreidah.com",
+    "resume.alexfreidah.com",
+    "analytics.alexfreidah.com",
+  ]
+
+  # --- origin defaults the tunnel API echoes back for those hosts ---
   af_origin = {
     connect_timeout          = 30
     tls_timeout              = 10
@@ -64,52 +72,6 @@ locals {
       external_content = true
     }
 
-    # --- Bing Webmaster Tools ownership proofs.
-    #
-    # Bing resolves the token hostname and treats an answer of verify.bing.com
-    # as proof of control; nothing is served from it. Chosen over the file and
-    # meta-tag methods because those would each mean a rebuild, an image push,
-    # and a job redeploy to ship a token.
-    #
-    # `name` is relative to the zone, so the property decides the depth: each
-    # property here is a subdomain, and Bing looks the token up beneath it. A
-    # token at the apex verifies nothing -- Bing answered "did not detect
-    # verify.bing.com for the host" against exactly that mistake, which is what
-    # -apex below is left over from. It can go once nothing regresses.
-    #
-    # All must stay non-proxied. An orange-cloud record answers as Cloudflare
-    # and the lookup never sees verify.bing.com. Deleting a verified one
-    # un-verifies its property and Bing stops reporting on the site. ---
-    "munchbox-bing-verify" = {
-      zone_id = local.munchbox_zone_id
-      name    = "c8fc810efbcb45115267ac5a40760db4.s3-orchestrator"
-      type    = "CNAME"
-      content = "verify.bing.com"
-      proxied = false
-      ttl     = 300
-    }
-
-    "munchbox-bing-verify-apex" = {
-      zone_id = local.munchbox_zone_id
-      name    = "c8fc810efbcb45115267ac5a40760db4"
-      type    = "CNAME"
-      content = "verify.bing.com"
-      proxied = false
-      ttl     = 300
-    }
-
-    # --- g3.munchbox.cc. Bing scopes a property to one host and does not walk
-    #     down from the zone, so each site verifies separately even though they
-    #     share a zone. ---
-    "munchbox-bing-verify-g3" = {
-      zone_id = local.munchbox_zone_id
-      name    = "7b8720432b0931ddfd3cd5a9fe59080f.g3"
-      type    = "CNAME"
-      content = "verify.bing.com"
-      proxied = false
-      ttl     = 300
-    }
-
     # --- munchbox.cc itself. Exists only so Cloudflare answers for the apex
     #     and the redirect rule in cloudflare-zone-settings can send it to
     #     alexfreidah.com; the address is never connected to. ---
@@ -122,29 +84,41 @@ locals {
       ttl              = 1
       external_content = true
     }
+  }
 
-    # --- resume.alexfreidah.com, other zone, same shape ---
-    "alexfreidah-bing-verify-resume" = {
-      zone_id = local.alexfreidah_zone_id
-      name    = "4a0d63523be1e5f1c740dbf9f74d451f.resume"
+  # --- Bing Webmaster Tools ownership proofs: record key -> zone and token name.
+  #
+  # Bing resolves the token hostname and treats an answer of verify.bing.com
+  # as proof of control; nothing is served from it. Chosen over the file and
+  # meta-tag methods because those would each mean a rebuild, an image push,
+  # and a job redeploy to ship a token.
+  #
+  # Bing issues one token per property, scopes a property to one host, and looks
+  # the token up directly beneath that host. `name` is relative to the zone, so
+  # a subdomain property carries its host and an apex one does not.
+  # munchbox-bing-verify-apex is s3-orchestrator's token at the zone apex, where
+  # it verifies nothing.
+  #
+  # Deleting a verified one un-verifies its property and Bing stops reporting on
+  # the site. ---
+  bing_verify_tokens = {
+    "munchbox-bing-verify"           = { zone_id = local.munchbox_zone_id, name = "c8fc810efbcb45115267ac5a40760db4.s3-orchestrator" }
+    "munchbox-bing-verify-apex"      = { zone_id = local.munchbox_zone_id, name = "c8fc810efbcb45115267ac5a40760db4" }
+    "munchbox-bing-verify-g3"        = { zone_id = local.munchbox_zone_id, name = "7b8720432b0931ddfd3cd5a9fe59080f.g3" }
+    "alexfreidah-bing-verify-resume" = { zone_id = local.alexfreidah_zone_id, name = "4a0d63523be1e5f1c740dbf9f74d451f.resume" }
+    "alexfreidah-bing-verify-apex"   = { zone_id = local.alexfreidah_zone_id, name = "05e1b3470b8c86d17ecea52e6d156b70" }
+  }
+
+  # --- never proxied: an orange-cloud record answers as Cloudflare and the
+  #     lookup never sees verify.bing.com ---
+  bing_verify_records = {
+    for key, token in local.bing_verify_tokens :
+    key => merge(token, {
       type    = "CNAME"
       content = "verify.bing.com"
       proxied = false
       ttl     = 300
-    }
-
-    # --- alexfreidah.com itself. The property is the apex, so its token sits
-    #     one label below it and carries no service prefix. This is a different
-    #     token than the resume property above: Bing issues one per property
-    #     and each verifies only its own. ---
-    "alexfreidah-bing-verify-apex" = {
-      zone_id = local.alexfreidah_zone_id
-      name    = "05e1b3470b8c86d17ecea52e6d156b70"
-      type    = "CNAME"
-      content = "verify.bing.com"
-      proxied = false
-      ttl     = 300
-    }
+    })
   }
 
   # --- one record per root.locals.edge_backends entry. A Worker route only
@@ -197,6 +171,7 @@ locals {
 inputs = {
   dns_records = merge(
     local.munchbox_static,
+    local.bing_verify_records,
     local.edge_proxy_records,
     local.munchbox_public_cnames,
     local.alexfreidah_cnames,
@@ -208,14 +183,19 @@ inputs = {
   tunnel_config = {
     account_id = local.root.locals.cloudflare_account_id
     tunnel_id  = local.root.locals.cloudflare_tunnel_id
-    ingress_rules = [
-      { hostname = "alexfreidah.com", service = "http://127.0.0.1:80", origin_request = merge(local.af_origin, { http_host_header = "alexfreidah.com" }) },
-      { hostname = "www.alexfreidah.com", service = "http://127.0.0.1:80", origin_request = merge(local.af_origin, { http_host_header = "www.alexfreidah.com" }) },
-      { hostname = "resume.alexfreidah.com", service = "http://127.0.0.1:80", origin_request = merge(local.af_origin, { http_host_header = "resume.alexfreidah.com" }) },
-      { hostname = "analytics.alexfreidah.com", service = "http://127.0.0.1:80", origin_request = merge(local.af_origin, { http_host_header = "analytics.alexfreidah.com" }) },
-      { hostname = "*.munchbox.cc", service = "http://127.0.0.1:80" },
-      { service = "http_status:404" },
-    ]
+    ingress_rules = concat(
+      [
+        for host in local.af_tunnel_hosts : {
+          hostname       = host
+          service        = "http://127.0.0.1:80"
+          origin_request = merge(local.af_origin, { http_host_header = host })
+        }
+      ],
+      [
+        { hostname = "*.munchbox.cc", service = "http://127.0.0.1:80" },
+        { service = "http_status:404" },
+      ],
+    )
   }
 
   cloudflare_api_token = dependency.cloudflare_tokens.outputs.token_values["dnsedge"]

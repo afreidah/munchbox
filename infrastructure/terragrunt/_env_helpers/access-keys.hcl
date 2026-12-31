@@ -14,19 +14,20 @@ terraform {
 }
 
 locals {
+  root = read_terragrunt_config(find_in_parent_folders("root.hcl"))
+
   # --- key = Vault secret name a consumer reads; value = generation options
   #     (lengths default to S3-style). ---
-  access_key_requests = {
+  access_key_requests = merge(
     # --- edge-proxy/*: the keypair s3-orchestrator signs with when it reaches a
     #     backend through its Cloudflare worker. The worker verifies this
     #     signature, then re-signs to the origin with the backend's own
     #     credentials, so the two are deliberately separate. ---
-    "edge-proxy/b2"  = {}
-    "edge-proxy/ibm" = {}
-    "edge-proxy/oci" = {}
+    { for name, _ in local.root.locals.edge_backends : "edge-proxy/${name}" => {} },
+
     # --- dnsdist web console pair: access_key -> apiKey, secret_key -> password ---
-    "dnsdist" = {}
-  }
+    { "dnsdist" = {} },
+  )
 }
 
 inputs = {

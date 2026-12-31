@@ -415,7 +415,8 @@ jobs:
             # Resolve changed files -> leaves to validate:
             #   root.hcl        -> every leaf (all include it)
             #   _env_helpers/X  -> leaves whose config references X (grep)
-            #   a leaf's file   -> that leaf (nearest ancestor with terragrunt.hcl)
+            #   _catalogs/X     -> leaves of every env_helper that reads X
+            #   a leaf's file  -> that leaf (nearest ancestor with terragrunt.hcl)
             leaves=""
             while IFS= read -r f; do
               [ -n "$f" ] || continue
@@ -429,6 +430,10 @@ jobs:
                   # errexit and fail the whole step.
                   h=$(printf '%s' "${rel#_env_helpers/}" | cut -d/ -f1)
                   leaves="$leaves"$'\n'$(grep -rl "$h" --include='terragrunt.hcl' . | xargs -r -n1 dirname || true) ;;
+                _catalogs/*)
+                  for helper in $(grep -rlF "$rel" --include='*.hcl' _env_helpers || true); do
+                    leaves="$leaves"$'\n'$(grep -rlF "$helper" --include='terragrunt.hcl' . | xargs -r -n1 dirname || true)
+                  done ;;
                 *)
                   d="./$(dirname "$rel")"
                   while [ "$d" != "." ] && [ "$d" != "./" ] && [ ! -f "$d/terragrunt.hcl" ]; do d=$(dirname "$d"); done

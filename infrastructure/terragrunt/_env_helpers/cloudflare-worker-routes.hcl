@@ -51,8 +51,7 @@ locals {
   root = read_terragrunt_config(find_in_parent_folders("root.hcl"))
   leaf = basename(get_terragrunt_dir())
 
-  az = local.root.locals.cloudflare_alexfreidah_zone_id
-  mz = local.root.locals.cloudflare_munchbox_zone_id
+  zones = local.root.locals.cloudflare_zones
 
   # --- written by the s3-orchestrator release workflow ---
   s3_orchestrator_version = run_cmd("--terragrunt-quiet", "consul", "kv", "get", "deploy/versions/s3-orchestrator")
@@ -85,7 +84,7 @@ locals {
         { name = "PROXY_SECRET_ACCESS_KEY", vault_path = "edge-proxy/${name}", vault_field = "secret_key" },
       ]
 
-      routes = { "${name}-proxy.munchbox.cc/*" = local.mz }
+      routes = { "${name}-proxy.munchbox.cc/*" = local.zones.munchbox }
     }
   }
 
@@ -105,7 +104,7 @@ locals {
         routes = {
           # --- munchbox.cc omitted: apex isn't publicly proxied (no apex site),
           #     so the edge Worker can't serve it; that finding is dismissed. ---
-          "alexfreidah.com/.well-known/security.txt" = local.az
+          "alexfreidah.com/.well-known/security.txt" = local.zones.alexfreidah
         }
       }
     }
