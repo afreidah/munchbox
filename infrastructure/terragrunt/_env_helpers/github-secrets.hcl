@@ -54,6 +54,41 @@ locals {
       }
     }
 
+    # --- s3-orchestrator's deploy: dispatch, artifacts, version, deploy, apt ---
+    "s3-orchestrator" = {
+      "vagabond-token" = {
+        vault_path  = "vagabond/tokens"
+        vault_field = "ci"
+        secret_name = "VAGABOND_TOKEN"
+      }
+      "vagabond-ca" = {
+        vault_mount = "pki_vagabond"
+        vault_path  = "cert/ca"
+        vault_field = "certificate"
+        secret_name = "VAGABOND_CA_PEM"
+      }
+      "artifacts-access-key" = {
+        vault_path  = "s3-identity/artifacts_s3o_writer"
+        vault_field = "access_key"
+        secret_name = "AWS_ACCESS_KEY_ID"
+      }
+      "artifacts-secret-key" = {
+        vault_path  = "s3-identity/artifacts_s3o_writer"
+        vault_field = "secret_key"
+        secret_name = "AWS_SECRET_ACCESS_KEY"
+      }
+      "release-consul-token" = {
+        vault_path  = "consul/release-publisher-token"
+        vault_field = "token"
+        secret_name = "CONSUL_HTTP_TOKEN"
+      }
+      "aptly-pass" = {
+        vault_path  = "aptly-admin"
+        vault_field = "password"
+        secret_name = "APTLY_PASS"
+      }
+    }
+
     # --- personal-site's release: dispatch, version, deploy ---
     "personal-site" = {
       "vagabond-token" = {

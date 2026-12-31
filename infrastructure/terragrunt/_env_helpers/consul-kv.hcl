@@ -124,7 +124,6 @@ locals {
   #     per repo: forgejo-build-runner asks for 4 CPU and 4 GB, and several of
   #     these can merge at once. ---
   forgejo_image_repos = [
-    "s3-orchestrator",
     "oracle-watchdog",
     "nomad-temporal-jobs",
     "cloudflare-log-collector",
