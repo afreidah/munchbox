@@ -5,9 +5,8 @@
 #
 # Builds and pushes container images with make against one commit of a public
 # GitHub repository, in a Firecracker microVM with its own kernel and Docker
-# daemon, so a build never touches its node's Docker. The munchbox, vagabond and
-# s3-orchestrator image workflows dispatch it, and munchbox's post-merge deploy
-# registers it when this file changes.
+# daemon, so a build never touches its node's Docker. munchbox's post-merge
+# deploy registers it when this file changes.
 #
 #   vagabond job register vagabond/parameterized/docker-make.vagabond.hcl
 #   vagabond job dispatch -meta repo=afreidah/vagabond -meta commit=<sha> \
@@ -69,10 +68,10 @@ job "docker-make" {
       private  = true
     }
 
-    # --- One homelab slot: 4096 MiB plus Firecracker's 32 ---
+    # --- One homelab slot, 8192 MiB plus Firecracker's 32: a multi-arch Go build compiles every platform at once ---
     resources {
       cpu    = 2000
-      memory = 4096
+      memory = 8192
     }
 
     # --- A cold multi-arch build, toolchains and all ---
