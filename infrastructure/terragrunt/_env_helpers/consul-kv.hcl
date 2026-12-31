@@ -56,13 +56,21 @@ locals {
   runner_scaler_config = merge({
     "afreidah/munchbox"                 = { mode = "app", backend = "vagabond", maxConcurrent = 3 }
     "afreidah/nomad-temporal-jobs"      = { mode = "app", maxConcurrent = 3 }
-    "afreidah/s3-orchestrator"          = { mode = "app", backend = "vagabond", maxConcurrent = 1 }
-    "afreidah/g3"                       = { mode = "app", maxConcurrent = 1 }
+    "afreidah/g3"                    = { mode = "app", maxConcurrent = 1 }
     "afreidah/cloudflare-log-collector" = { mode = "app", maxConcurrent = 1 }
     "afreidah/oracle-watchdog"          = { mode = "app", maxConcurrent = 1 }
     "afreidah/personal-site"            = { mode = "app", backend = "vagabond", maxConcurrent = 1 }
     # --- free-provider runners at 4 and 8 GB; the rest on github-runner ---
     "afreidah/vagabond" = {
+      mode          = "app"
+      backend       = "vagabond"
+      maxConcurrent = 1
+      profiles = [
+        { label = "vagabond", job = "runner", maxConcurrent = 5 },
+        { label = "vagabond-large", job = "runner-large", maxConcurrent = 2 },
+      ]
+    }
+    "afreidah/s3-orchestrator" = {
       mode          = "app"
       backend       = "vagabond"
       maxConcurrent = 1
