@@ -23,7 +23,7 @@ locals {
       count   = 1
       cpu_max = "200000 100000"
       cpu     = 5000 # 2003m at 2496 MHz a core
-      memory  = 4608
+      memory  = 8704
       flags   = ["-firecracker"]
     }
     oracle = {
