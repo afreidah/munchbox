@@ -230,34 +230,6 @@ locals {
   workload_extra_policies = {
     "s3-orchestrator" = ["s3-orchestrator-transit"]
   }
-
-  # --- Jobs whose running allocs hold tokens naming a policy called <job>, not
-  #     <job>-secrets. Vault checks policy contents per request, so that policy
-  #     has to exist until every one of these allocs has been replaced; both
-  #     carry the same grants. A job leaves this list once it is redeployed. ---
-  bare_name_policy_jobs = [
-    "cert-acquirer-worker",
-    "ci-runner",
-    "ci-runner-scaler",
-    "cleanup-worker",
-    "github-token-renewer",
-    "media-import-worker",
-  ]
-
-  bare_name_policies = {
-    for job in local.bare_name_policy_jobs : job => {
-      policy = join("\n\n", concat(
-        [
-          for secret in local.workload_extra_secrets[job].secrets :
-          "path \"secret/data/${secret}\" {\n  capabilities = [\"read\"]\n}"
-        ],
-        [
-          for path, caps in try(local.workload_extra_secrets[job].extra_paths, {}) :
-          "path \"${path}\" {\n  capabilities = ${jsonencode(caps)}\n}"
-        ],
-      ))
-    }
-  }
 }
 
 inputs = {
@@ -354,7 +326,7 @@ inputs = {
   }
 
   # --- Vault Policies ---
-  vault_policies = merge(local.bare_name_policies, {
+  vault_policies = {
     "consul-token-read" = {
       policy = <<-EOT
         path "secret/data/consul/*" {
@@ -455,7 +427,7 @@ inputs = {
         }
       EOT
     }
-  })
+  }
 
   workload_extra_secrets = local.workload_extra_secrets
 
