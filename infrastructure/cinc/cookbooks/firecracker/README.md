@@ -25,7 +25,7 @@ Under `firecracker.host`:
 | `pool_name` | `containerd-thinpool` | The device-mapper name containerd's config names. |
 | `data_size` | `50G` | Fixed when the file is first made. Sparse, but must fit the disk once microVMs fill it. |
 | `meta_size` | `1G` | Fixed when the file is first made. |
-| `base_image_size` | `10GB` | Each image's snapshot: the microVM's disk. |
+| `base_image_size` | `20GB` | Each image's snapshot: the microVM's disk. The size is set when an image is unpacked, so an image unpacked before a change keeps its old size until it is removed from the `vagabond-firecracker` namespace. |
 | `fs_type` | `ext4` | The filesystem on each snapshot; the guest kernel needs it built in. |
 | `uid`, `gid` | `990` | |
 

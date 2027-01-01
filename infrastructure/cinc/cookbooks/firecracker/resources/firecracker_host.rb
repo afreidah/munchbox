@@ -30,7 +30,7 @@ property :pool_dir,        String,  default: '/var/lib/containerd-thinpool'
 property :pool_name,       String,  default: 'containerd-thinpool'
 property :data_size,       String,  default: '50G'
 property :meta_size,       String,  default: '1G'
-property :base_image_size, String,  default: '10GB'
+property :base_image_size, String,  default: '20GB'
 property :fs_type,         String,  default: 'ext4'
 property :uid,             Integer, default: 990
 property :gid,             Integer, default: 990
