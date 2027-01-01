@@ -14,7 +14,7 @@ RSpec.describe 'firecracker::host' do
 
   it 'declares the firecracker_host resource from the attributes' do
     expect(chef_run).to configure_firecracker_host('firecracker')
-      .with(pool_name: 'containerd-thinpool', data_size: '50G', meta_size: '1G', base_image_size: '10GB')
+      .with(pool_name: 'containerd-thinpool', data_size: '50G', meta_size: '1G', base_image_size: '20GB')
   end
 
   it 'makes Firecracker its system user and group at 990' do
@@ -59,7 +59,7 @@ RSpec.describe 'firecracker::host' do
     expect(config).to include('disabled_plugins = ["io.containerd.grpc.v1.cri"]')
     expect(config).to include('[plugins."io.containerd.snapshotter.v1.devmapper"]')
     expect(config).to include('pool_name = "containerd-thinpool"')
-    expect(config).to include('base_image_size = "10GB"')
+    expect(config).to include('base_image_size = "20GB"')
     expect(config).to include('fs_type = "ext4"')
   end
 
