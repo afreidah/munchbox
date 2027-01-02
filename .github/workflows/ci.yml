@@ -395,9 +395,10 @@ jobs:
           #     rejects an empty pm_api_url during validate. ---
           OCI_REGION: us-ashburn-1
           PM_API_URL: https://proxmox.invalid:8006/api2/json
-          # --- the runner's token is scoped to deploy/versions/ and is denied
-          #     dependency state, which fails output resolution instead of
-          #     falling back to mock_outputs; validate uses the agent default. ---
+          # --- dependencies resolve to mock_outputs when their state is absent,
+          #     and fail when reading it is denied. This path holds no state, and
+          #     the agent default token can read it where the runner's cannot. ---
+          MUNCHBOX_STATE_PREFIX: ci-validate
           CONSUL_HTTP_TOKEN: ""
         run: |
           set -uo pipefail

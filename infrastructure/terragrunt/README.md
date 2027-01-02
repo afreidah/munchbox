@@ -237,6 +237,11 @@ Where `<leaf path>` is the leaf's directory relative to root.hcl, e.g.
 `cluster/vault-config`. Each leaf has isolated state; destroying one doesn't
 touch another. Locking is enabled.
 
+State holds secrets, so reading it takes a Consul token that grants
+`terraform/`; the agents' default token is denied. `munchbox-env.sh` sets one.
+CI's validate job reads no state: it sets `MUNCHBOX_STATE_PREFIX` to an empty
+path, and dependencies resolve to their `mock_outputs`.
+
 ---
 
 ## Provider override (Pi-hole)
