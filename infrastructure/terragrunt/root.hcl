@@ -266,7 +266,8 @@ terraform {
 
 
 # -----------------------------------------------------------------------------
-# REMOTE STATE
+# REMOTE STATE  (CI's validate sets MUNCHBOX_STATE_PREFIX to an empty path, so
+# dependencies resolve to mock_outputs)
 # -----------------------------------------------------------------------------
 
 remote_state {
@@ -275,7 +276,7 @@ remote_state {
   config = {
     address = "consul.service.consul:8500"
     scheme  = "http"
-    path    = "terraform/munchbox/${path_relative_to_include()}"
+    path    = "${get_env("MUNCHBOX_STATE_PREFIX", "terraform/munchbox")}/${path_relative_to_include()}"
     lock    = true
   }
 

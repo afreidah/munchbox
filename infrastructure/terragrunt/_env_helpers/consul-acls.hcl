@@ -39,6 +39,8 @@ locals {
       EOT
     }
 
+    # --- nomad-client is every agent's default token, so a request that carries
+    #     no token gets these grants. Terraform state holds secrets. ---
     "nomad-client" = {
       description       = "Nomad client - service registration and node updates"
       token_description = "Token for Nomad clients"
@@ -47,6 +49,7 @@ locals {
         node_prefix "" { policy = "write" }
         service_prefix "" { policy = "write" }
         key_prefix "" { policy = "read" }
+        key_prefix "terraform/" { policy = "deny" }
       EOT
     }
 
